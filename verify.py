@@ -432,6 +432,70 @@ def verify_root(root, verbose=True):
     if b4_lt != 1 or len(r1["B_pm4_h1_f5_n64_samples_kB_lt_1p2"]) != 1:
         raise AssertionError(f"expected exactly 1 early sample <1.2 in B_pm4_h1_f5_n64, got {b4_lt}")
 
+    # 11. Revision-2 cross-checks (paired original Cases 0-3 vs 4-7 CFL dt vs Coriolis RK3 drift)
+    r2 = summary["revision_2_audit"]
+    c_iso = -(5.0 ** 4) / 60.0
+    c_kz = -(5.0 ** 4) / 12.0
+    assert_close("r2_c_iso", c_iso, r2["coriolis_isotropic_coeff"], 1e-12)
+    r2_map = {(p["u"], p["n"]): p for p in r2["paired_cases"]}
+    if len(r2["paired_cases"]) != 8 or len(r2_map) != 8:
+        raise AssertionError("expected 8 paired cases in revision_2_audit")
+    gaps, dt_reds, rel_diffs, cor_abs, cor_fracs, rel_after_l = [], [], [], [], [], []
+    for n in [72, 96]:
+        for u in [0, 1, 2, 3]:
+            r0, r4 = groups[(u, n)], groups[(u + 4, n)]
+            dt0 = statistics.mean(35.0 / r["steps"] for r in r0)
+            dt4 = statistics.mean(35.0 / r["steps"] for r in r4)
+            b0 = statistics.mean(r["samples"][-1]["budget_error"] for r in r0)
+            b4 = statistics.mean(r["samples"][-1]["budget_error"] for r in r4)
+            gap = b0 - b4
+            dt_red = (dt0 - dt4) / dt0
+            rel_diff = ((b4 / dt4) - (b0 / dt0)) / (b0 / dt0)
+            ek_trap_l = []
+            for r in r4:
+                ss = [{"t": 0.0, "Ek": 0.35}] + r["samples"]
+                area = sum(0.5 * (ss[i]["Ek"] + ss[i + 1]["Ek"]) * (ss[i + 1]["t"] - ss[i]["t"]) for i in range(len(ss) - 1))
+                ek_trap_l.append(area / 35.0)
+            ek_trap = statistics.mean(ek_trap_l)
+            ek_samp = statistics.mean(statistics.mean(s["Ek"] for s in r["samples"]) for r in r4)
+            cor_trap = c_iso * 35.0 * (dt4 ** 3) * ek_trap
+            cor_samp = c_iso * 35.0 * (dt4 ** 3) * ek_samp
+            cor_max = c_kz * 35.0 * (dt4 ** 3) * ek_trap
+            cor_frac = abs(cor_trap) / gap
+            rel_after = (((b4 - cor_trap) / dt4) - (b0 / dt0)) / (b0 / dt0)
+            p = r2_map[(u, n)]
+            assert_close(f"r2_{u}_{n}_dt0", dt0, p["mean_dt_nonrot"], 1e-12)
+            assert_close(f"r2_{u}_{n}_dt4", dt4, p["mean_dt_rot"], 1e-12)
+            assert_close(f"r2_{u}_{n}_dt_red", dt_red, p["dt_reduction_frac"], 1e-12)
+            assert_close(f"r2_{u}_{n}_gap", gap, p["berr_gap"], 1e-12)
+            assert_close(f"r2_{u}_{n}_rel", rel_diff, p["berr_over_mean_dt_rel_diff"], 1e-12)
+            assert_close(f"r2_{u}_{n}_cor_trap", cor_trap, p["coriolis_rk3_est_iso_trap"], 1e-12)
+            assert_close(f"r2_{u}_{n}_cor_samp", cor_samp, p["coriolis_rk3_est_iso_samples"], 1e-12)
+            assert_close(f"r2_{u}_{n}_cor_max", cor_max, p["coriolis_rk3_est_kz_bound"], 1e-12)
+            assert_close(f"r2_{u}_{n}_cor_frac", cor_frac, p["coriolis_rk3_est_frac_of_gap"], 1e-12)
+            assert_close(f"r2_{u}_{n}_rel_after", rel_after, p["berr_over_mean_dt_after_cor_rel_diff"], 1e-12)
+            if not (0.27 < dt_red < 0.36):
+                raise AssertionError(f"r2_{u}_{n}_dt_red out of expected range: {dt_red}")
+            if not (abs(rel_diff) < 0.07):
+                raise AssertionError(f"r2_{u}_{n}_rel exceeded 7%: {rel_diff}")
+            if not (1.5e-5 < abs(cor_trap) < 1.2e-4 and cor_frac < 0.05):
+                raise AssertionError(f"r2_{u}_{n}_cor out of minor-correction range: {cor_trap}, frac={cor_frac}")
+            gaps.append(gap)
+            dt_reds.append(dt_red)
+            rel_diffs.append(abs(rel_diff))
+            cor_abs.append(abs(cor_trap))
+            cor_fracs.append(cor_frac)
+            rel_after_l.append(abs(rel_after))
+    assert_close("r2_gap_min", min(gaps), r2["berr_gap_min"], 1e-12)
+    assert_close("r2_gap_max", max(gaps), r2["berr_gap_max"], 1e-12)
+    assert_close("r2_dt_red_min", min(dt_reds), r2["dt_reduction_frac_min"], 1e-12)
+    assert_close("r2_dt_red_max", max(dt_reds), r2["dt_reduction_frac_max"], 1e-12)
+    assert_close("r2_rel_max", max(rel_diffs), r2["max_abs_berr_over_mean_dt_rel_diff"], 1e-12)
+    assert_close("r2_cor_min", min(cor_abs), r2["coriolis_rk3_est_iso_min_abs"], 1e-12)
+    assert_close("r2_cor_max", max(cor_abs), r2["coriolis_rk3_est_iso_max_abs"], 1e-12)
+    assert_close("r2_cor_frac_max", max(cor_fracs), r2["coriolis_rk3_est_frac_of_gap_max"], 1e-12)
+    assert_close("r2_rel_after_max", max(rel_after_l), r2["max_abs_berr_over_mean_dt_after_cor_rel_diff"], 1e-12)
+
     if verbose:
         n48_x = f_map["C_h1_f0_n48"]
         print("PC-11250 VERIFICATION SUMMARY")
@@ -458,6 +522,14 @@ def verify_root(root, verbose=True):
             f"A_h1_f5 gB[27-45]={f5_sw['27_45']['gamma_B']:+.4f}; "
             f"A_h1_f0 gB[27-45]={f0_sw['27_45']['gamma_B']:+.4f} gBL[27-45]={f0_sw['27_45']['gamma_BL']:+.4f} (unsaturated at t=45); "
             f"kin/nl Eb(45)={r1['kin_over_nl_Eb_t45_ratio']:.2f}x (t=45 only)"
+        )
+        print(
+            f"  revision_2_orig_pairs: gap={r2['berr_gap_min']:.2e}..{r2['berr_gap_max']:.2e}, "
+            f"dt_red={100*r2['dt_reduction_frac_min']:.1f}%..{100*r2['dt_reduction_frac_max']:.1f}%, "
+            f"berr/dt agree within {100*r2['max_abs_berr_over_mean_dt_rel_diff']:.1f}% "
+            f"({100*r2['max_abs_berr_over_mean_dt_after_cor_rel_diff']:.1f}% after cor), "
+            f"cor_iso={r2['coriolis_rk3_est_iso_min_abs']:.2e}..{r2['coriolis_rk3_est_iso_max_abs']:.2e} "
+            f"({100*r2['coriolis_rk3_est_frac_of_gap_min']:.1f}%..{100*r2['coriolis_rk3_est_frac_of_gap_max']:.1f}% of gap)"
         )
 
 
@@ -557,6 +629,13 @@ def run_tamper_tests(root):
         with open(sp, "w") as f:
             json.dump(s, f, indent=2)
 
+    def t12_revision_2_dt_ratio(dst):
+        sp = os.path.join(dst, "summary.json")
+        s = json.load(open(sp))
+        s["revision_2_audit"]["paired_cases"][0]["berr_over_mean_dt_rel_diff"] += 0.05
+        with open(sp, "w") as f:
+            json.dump(s, f, indent=2)
+
     tests = [
         ("manifest_sha256_corrupt", t1_manifest_byte),
         ("fam00_solve_lineage_mutated", t2_solve_lineage),
@@ -569,6 +648,7 @@ def run_tamper_tests(root):
         ("summary_gamma_mismatch", t9_summary_gamma),
         ("unified_resolution_mismatch", t10_unified_resolution),
         ("subwindow_rate_mismatch", t11_subwindow_rate),
+        ("revision_2_dt_ratio_mismatch", t12_revision_2_dt_ratio),
     ]
     passed = 0
     for name, fn in tests:

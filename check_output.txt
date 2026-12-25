@@ -11,6 +11,7 @@ PC-11250 VERIFICATION SUMMARY
   coriolis_rk3_damping: f5_ratio_1_2=8.0101, f5_ratio_2_4=8.0112, f5/f0=1065.7x
   fixed_ensemble_runs: 40 runs across 10 configs; unified_resolved=9/10 (36/40 runs, n=64; fit[6-27] min kmax/kB=1.2929, late[21-45] min=1.2902); marginal=C_h1_f0_n48 (fit=1.1022, late=1.1679, t45=1.2498, <1.2 in 48/60 samples); realizability PASS
   revision_1_windows: f5_vs_f0 gB red 6-27=57.4% (transient mix), 15-27=38.3%; A_h1_f5 gB[27-45]=+0.0811; A_h1_f0 gB[27-45]=+0.0395 gBL[27-45]=+0.0496 (unsaturated at t=45); kin/nl Eb(45)=22.02x (t=45 only)
+  revision_2_orig_pairs: gap=1.51e-03..4.41e-03, dt_red=27.2%..35.4%, berr/dt agree within 6.4% (5.0% after cor), cor_iso=2.39e-05..1.01e-04 (1.2%..3.2% of gap)
   tamper_test [manifest_sha256_corrupt]: CAUGHT (PASS)
   tamper_test [fam00_solve_lineage_mutated]: CAUGHT (PASS)
   tamper_test [orig_reached_target_false]: CAUGHT (PASS)
@@ -22,5 +23,6 @@ PC-11250 VERIFICATION SUMMARY
   tamper_test [summary_gamma_mismatch]: CAUGHT (PASS)
   tamper_test [unified_resolution_mismatch]: CAUGHT (PASS)
   tamper_test [subwindow_rate_mismatch]: CAUGHT (PASS)
-  tamper_tests: 11/11 passed
-VERDICT_JSON: {"claim": "partial result", "fixed_configs": 10, "fixed_resolved_configs": 9, "fixed_resolved_runs": 36, "fixed_runs": 40, "original_resolved_groups": 0, "original_resolved_groups_fit": 0, "original_resolved_groups_late": 0, "original_runs": 512, "problem": "PC-11250", "tamper_tests_passed": 11, "tamper_tests_total": 11, "verdict": "PASS"}
+  tamper_test [revision_2_dt_ratio_mismatch]: CAUGHT (PASS)
+  tamper_tests: 12/12 passed
+VERDICT_JSON: {"claim": "partial result", "fixed_configs": 10, "fixed_resolved_configs": 9, "fixed_resolved_runs": 36, "fixed_runs": 40, "original_resolved_groups": 0, "original_resolved_groups_fit": 0, "original_resolved_groups_late": 0, "original_runs": 512, "problem": "PC-11250", "tamper_tests_passed": 12, "tamper_tests_total": 12, "verdict": "PASS"}
