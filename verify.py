@@ -47,6 +47,20 @@ def lin_slope(xs, ys):
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
 
 
+def window_rate_stats(runs, lo, hi):
+    gbs, gbls = [], []
+    for r in runs:
+        w = [s for s in r["samples"] if lo <= s["t"] <= hi]
+        gbs.append(lin_slope([s["t"] for s in w], [0.5 * math.log(s["Eb"]) for s in w]))
+        gbls.append(lin_slope([s["t"] for s in w], [0.5 * math.log(s["Eb_low"]) for s in w]))
+    return {
+        "gamma_B": statistics.mean(gbs),
+        "gamma_B_se": statistics.stdev(gbs) / math.sqrt(len(gbs)),
+        "gamma_BL": statistics.mean(gbls),
+        "gamma_BL_se": statistics.stdev(gbls) / math.sqrt(len(gbls)),
+    }
+
+
 def bin_diss(spec, coef):
     return 2.0 * coef * sum((k * k) * e for k, e in enumerate(spec))
 
@@ -166,6 +180,7 @@ def verify_root(root, verbose=True):
     if sorted(g_map.keys()) != sorted(groups.keys()) or len(groups) != 16:
         raise AssertionError("original archive group key mismatch")
     resolved_cnt = 0
+    resolved_fit_cnt = 0
     for key in sorted(groups.keys()):
         ci, n = key
         runs = groups[key]
@@ -175,10 +190,12 @@ def verify_root(root, verbose=True):
         eta = runs[0]["eta"]
         Pm = nu / eta
         km = (n - 1) // 3
-        eps_u_l, eps_b_l, ubin_l, bbin_l = [], [], [], []
+        eps_u_l, eps_u_fit_l, eps_b_l, ubin_l, bbin_l = [], [], [], [], []
         tlu_l, tlb_l, s20_l, gb_e, gbl_l = [], [], [], [], []
         for r in runs:
             ss = r["samples"]
+            w1 = [s for s in ss if 1.0 <= s["t"] <= 3.8]
+            eps_u_fit_l.append((w1[-1]["viscous"] - w1[0]["viscous"]) / (w1[-1]["t"] - w1[0]["t"]))
             late = [s for s in ss if s["t"] >= 19.9]
             dt_tot = late[-1]["t"] - late[0]["t"]
             eu_avg = (late[-1]["viscous"] - late[0]["viscous"]) / dt_tot
@@ -194,16 +211,22 @@ def verify_root(root, verbose=True):
                 tlb_l.append(k2b[km] / max(k2b))
             s35 = ss[-1]
             s20_l.append(sum(s35["Eb_k"][:5]) / s35["Eb_low"])
-            w1 = [s for s in ss if 1.0 <= s["t"] <= 3.8]
             gb_e.append(lin_slope([s["t"] for s in w1], [0.5 * math.log(s["Eb"]) for s in w1]))
             w3 = [s for s in ss if s["t"] >= 20.0]
             gbl_l.append(lin_slope([s["t"] for s in w3], [0.5 * math.log(s["Eb_low"]) for s in w3]))
+        eu_fit_m = statistics.mean(eps_u_fit_l)
+        keta_fit = (eu_fit_m / nu ** 3) ** 0.25
+        kB_fit = keta_fit * math.sqrt(Pm)
+        if km / keta_fit >= 1.2 and km / kB_fit >= 1.2:
+            resolved_fit_cnt += 1
         eu_m = statistics.mean(eps_u_l)
         keta = (eu_m / nu ** 3) ** 0.25
         kB = keta * math.sqrt(Pm)
         if km / keta >= 1.2 and km / kB >= 1.2:
             resolved_cnt += 1
         g = g_map[key]
+        assert_close(f"orig_{key}_km_keta_fit", km / keta_fit, g["kmax_over_keta_fit_1p25_3p75"], 1e-9)
+        assert_close(f"orig_{key}_km_kB_fit", km / kB_fit, g["kmax_over_kB_fit_1p25_3p75"], 1e-9)
         assert_close(f"orig_{key}_km_keta", km / keta, g["kmax_over_keta"], 1e-9)
         assert_close(f"orig_{key}_km_kB", km / kB, g["kmax_over_kB"], 1e-9)
         assert_close(f"orig_{key}_ubin", statistics.mean(ubin_l), g["ubin_over_exact"], 1e-9)
@@ -212,8 +235,14 @@ def verify_root(root, verbose=True):
         assert_close(f"orig_{key}_s20", statistics.mean(s20_l), g["Eb_bin0to4_over_Eb_low_t35"], 1e-9)
         assert_close(f"orig_{key}_g1", statistics.mean(gb_e), g["gamma_B_1p25_3p75"], 1e-9)
         assert_close(f"orig_{key}_gLL", statistics.mean(gbl_l), g["gamma_BL_20_35"], 1e-9)
-    if resolved_cnt != 0 or orig["resolved_groups_kmax_ge_1p2_both"] != 0:
-        raise AssertionError(f"expected 0/16 resolved original groups, got {resolved_cnt}")
+    if (
+        resolved_cnt != 0
+        or resolved_fit_cnt != 0
+        or orig["resolved_groups_kmax_ge_1p2_both"] != 0
+        or orig["resolved_groups_fit_window_kmax_ge_1p2_both"] != 0
+        or orig["resolved_groups_late_window_kmax_ge_1p2_both"] != 0
+    ):
+        raise AssertionError(f"expected 0/16 resolved original groups (fit={resolved_fit_cnt}, late={resolved_cnt})")
 
     # 5. Differential n=24 checks (unmodified solve.cpp vs solve_fixed.cpp)
     for task, ci, tag in [(0, 0, "c0"), (2, 4, "c4")]:
@@ -265,20 +294,31 @@ def verify_root(root, verbose=True):
         if token not in st:
             raise AssertionError(f"missing selftest token: {token}")
 
-    # 9. Full 40-run DNS-resolved fixed ensemble audit + realizability + summary cross-check
+    # 9. Full 40-run solve_fixed ensemble audit (unified resolution + sub-windows + realizability)
     f_map = {x["name"]: x for x in summary["fixed_dns_runs"]["configs"]}
     if list(f_map.keys()) != FIXED_CONFIGS:
         raise AssertionError("fixed_dns_runs config list mismatch")
+    windows = [("6_15", 6.0, 15.0), ("15_27", 15.0, 27.0), ("6_27", 6.0, 27.0), ("27_45", 27.0, 45.0), ("36_45", 36.0, 45.0)]
     total_fixed = 0
+    resolved_fixed_fit = 0
+    resolved_fixed_late = 0
+    resolved_fixed_runs = 0
+    res_fit_kB_vals = []
+    res_late_kB_vals = []
+    cfg_data = {}
     for nm in FIXED_CONFIGS:
         d = load_gz(data_dir, f"{nm}.json.gz")
+        cfg_data[nm] = d
         if d["failed"] != 0:
             raise AssertionError(f"{nm} had failed={d['failed']}")
         runs = d["runs"]
+        nu, eta, n = d["nu"], d["eta"], d["n"]
+        Pm = nu / eta
+        km = (n - 1) // 3
         total_fixed += len(runs)
         if len(runs) != 4:
             raise AssertionError(f"expected 4 reps in {nm}, got {len(runs)}")
-        gb, gbl = [], []
+        gb, gbl, eu_fit_l, eu_late_l = [], [], [], []
         for r in runs:
             if r["max_herm_err"] > 1e-14 or r["max_div_u"] > 1e-14 or r["max_div_b"] > 1e-14:
                 raise AssertionError(f"invariant failure in {nm} rep {r['rep']}")
@@ -298,36 +338,127 @@ def verify_root(root, verbose=True):
                         if abs(s["Hm_k"][k]) > lim * (1.0 + 1e-6):
                             raise AssertionError(f"Hm realizability violated in {nm} k={k}")
             w = [s for s in r["samples"] if 6.0 <= s["t"] <= 27.0]
+            wl = [s for s in r["samples"] if s["t"] >= 19.9]
+            eu_fit_l.append((w[-1]["viscous"] - w[0]["viscous"]) / (w[-1]["t"] - w[0]["t"]))
+            eu_late_l.append((wl[-1]["viscous"] - wl[0]["viscous"]) / (wl[-1]["t"] - wl[0]["t"]))
             gb.append(lin_slope([s["t"] for s in w], [0.5 * math.log(s["Eb"]) for s in w]))
             gbl.append(lin_slope([s["t"] for s in w], [0.5 * math.log(s["Eb_low"]) for s in w]))
-        s_end = [r["samples"][-1] for r in runs]
-        km_ke = statistics.mean(s["kmax_over_keta"] for s in s_end)
-        km_kB = statistics.mean(s["kmax_over_kB"] for s in s_end)
-        if km_ke < 1.2 or km_kB < 1.2:
-            raise AssertionError(f"{nm} not DNS-resolved: km/ke={km_ke}, km/kB={km_kB}")
+
+        ke_fit = (statistics.mean(eu_fit_l) / nu ** 3) ** 0.25
+        kB_fit = ke_fit * math.sqrt(Pm)
+        ke_late = (statistics.mean(eu_late_l) / nu ** 3) ** 0.25
+        kB_late = ke_late * math.sqrt(Pm)
+        all_kB = [s["kmax_over_kB"] for r in runs for s in r["samples"]]
+        fit_kB = [s["kmax_over_kB"] for r in runs for s in r["samples"] if 6.0 <= s["t"] <= 27.0]
+        lt_tot = sum(1 for v in all_kB if v < 1.2)
+        lt_fit = sum(1 for v in fit_kB if v < 1.2)
+
         x = f_map[nm]
+        assert_close(f"{nm}_km_ke_fit", km / ke_fit, x["kmax_over_keta_fit_6_27"], 1e-9)
+        assert_close(f"{nm}_km_kB_fit", km / kB_fit, x["kmax_over_kB_fit_6_27"], 1e-9)
+        assert_close(f"{nm}_km_ke_late", km / ke_late, x["kmax_over_keta_late_21_45"], 1e-9)
+        assert_close(f"{nm}_km_kB_late", km / kB_late, x["kmax_over_kB_late_21_45"], 1e-9)
+        if x["samples_kB_lt_1p2_total"] != lt_tot or x["samples_kB_lt_1p2_fit_6_27"] != lt_fit:
+            raise AssertionError(f"{nm} sample <1.2 count mismatch")
+
+        is_fit_res = (km / ke_fit >= 1.2 and km / kB_fit >= 1.2)
+        is_late_res = (km / ke_late >= 1.2 and km / kB_late >= 1.2)
+        if x["resolved_unified_fit_6_27"] != is_fit_res or x["resolved_unified_late_21_45"] != is_late_res:
+            raise AssertionError(f"{nm} unified resolution flag mismatch")
+
+        if nm == "C_h1_f0_n48":
+            if is_fit_res or is_late_res or lt_tot != 48 or lt_fit != 32:
+                raise AssertionError(f"C_h1_f0_n48 expected marginally under-resolved: fit={km/kB_fit}, late={km/kB_late}, lt={lt_tot}/{lt_fit}")
+        else:
+            if not (is_fit_res and is_late_res and lt_fit == 0):
+                raise AssertionError(f"{nm} expected DNS-resolved over fitting/late windows: fit={km/kB_fit}, late={km/kB_late}, lt_fit={lt_fit}")
+            resolved_fixed_fit += 1
+            resolved_fixed_late += 1
+            resolved_fixed_runs += len(runs)
+            res_fit_kB_vals.append(km / kB_fit)
+            res_late_kB_vals.append(km / kB_late)
+
+        s_end = [r["samples"][-1] for r in runs]
+        km_kB = statistics.mean(s["kmax_over_kB"] for s in s_end)
         assert_close(f"{nm}_gB", statistics.mean(gb), x["gamma_B_6_27"], 1e-9)
         assert_close(f"{nm}_gBL", statistics.mean(gbl), x["gamma_BL_6_27"], 1e-9)
         assert_close(f"{nm}_Eb45", statistics.mean(s["Eb"] for s in s_end), x["Eb_t45"], 1e-9)
         assert_close(f"{nm}_km_kB", km_kB, x["kmax_over_kB_t45"], 1e-9)
         assert_close(f"{nm}_ubin", statistics.mean(s["eps_nu_bin"] / s["eps_nu_exact"] for s in s_end), x["ubin_over_exact_t45"], 1e-9)
+        for tag, lo, hi in windows:
+            ws = window_rate_stats(runs, lo, hi)
+            sw = x["subwindow_rates"][tag]
+            assert_close(f"{nm}_{tag}_gB", ws["gamma_B"], sw["gamma_B"], 1e-9)
+            assert_close(f"{nm}_{tag}_gBL", ws["gamma_BL"], sw["gamma_BL"], 1e-9)
 
-    if total_fixed != 40 or summary["fixed_dns_runs"]["total_runs"] != 40:
-        raise AssertionError(f"expected 40 fixed runs, got {total_fixed}")
+    if (
+        total_fixed != 40
+        or summary["fixed_dns_runs"]["total_runs"] != 40
+        or summary["fixed_dns_runs"]["all_40_dns_resolved"] is not False
+        or resolved_fixed_fit != 9
+        or resolved_fixed_late != 9
+        or resolved_fixed_runs != 36
+        or summary["fixed_dns_runs"]["resolved_configs_fit_window"] != 9
+        or summary["fixed_dns_runs"]["resolved_configs_late_window"] != 9
+        or summary["fixed_dns_runs"]["resolved_runs_unified"] != 36
+    ):
+        raise AssertionError("fixed ensemble unified counts mismatch")
+
+    # 10. Revision-1 cross-checks (finite-window rotation & time-specific quenching)
+    r1 = summary["revision_1_audit"]
+    f0_sw = f_map["A_h1_f0_n64"]["subwindow_rates"]
+    f5_sw = f_map["A_h1_f5_n64"]["subwindow_rates"]
+    assert_close(
+        "r1_red_6_27",
+        (f0_sw["6_27"]["gamma_B"] - f5_sw["6_27"]["gamma_B"]) / f0_sw["6_27"]["gamma_B"],
+        r1["f5_vs_f0_finite_window_gB_reduction_6_27"],
+        1e-9,
+    )
+    assert_close(
+        "r1_red_15_27",
+        (f0_sw["15_27"]["gamma_B"] - f5_sw["15_27"]["gamma_B"]) / f0_sw["15_27"]["gamma_B"],
+        r1["f5_vs_f0_finite_window_gB_reduction_15_27"],
+        1e-9,
+    )
+    def mean_at(nm, tt, field):
+        return statistics.mean(s[field] for r in cfg_data[nm]["runs"] for s in r["samples"] if abs(s["t"] - tt) < 1e-6)
+    for tt, key in [(27.0, "kin_over_nl_Eb_t27_ratio"), (36.0, "kin_over_nl_Eb_t36_ratio"), (45.0, "kin_over_nl_Eb_t45_ratio")]:
+        assert_close(f"r1_{key}", mean_at("A_h1_f0_kin_n64", tt, "Eb") / mean_at("A_h1_f0_n64", tt, "Eb"), r1[key], 1e-9)
+    assert_close("r1_f0_f5_45", mean_at("A_h1_f0_n64", 45.0, "Eb") / mean_at("A_h1_f5_n64", 45.0, "Eb"), r1["f0_over_f5_Eb_t45_ratio"], 1e-9)
+    eps_ex_20 = [s["eps_nu_exact"] for r in cfg_data["C_h1_f0_n48"]["runs"] for s in r["samples"] if s["t"] >= 19.9]
+    n48_exact_t20 = 15.0 / (statistics.mean(eps_ex_20) / (cfg_data["C_h1_f0_n48"]["nu"] ** 3)) ** 0.25
+    assert_close("r1_n48_exact_t20", n48_exact_t20, r1["n48_kmax_over_kB_exact_eps_nu_t20"], 1e-9)
+    b4_lt = sum(1 for r in cfg_data["B_pm4_h1_f5_n64"]["runs"] for s in r["samples"] if s["kmax_over_kB"] < 1.2)
+    if b4_lt != 1 or len(r1["B_pm4_h1_f5_n64_samples_kB_lt_1p2"]) != 1:
+        raise AssertionError(f"expected exactly 1 early sample <1.2 in B_pm4_h1_f5_n64, got {b4_lt}")
 
     if verbose:
+        n48_x = f_map["C_h1_f0_n48"]
         print("PC-11250 VERIFICATION SUMMARY")
         print(f"  data_files_verified: {len(dman)} (manifest SHA-256 + byte size exact)")
         print(f"  fam00_solve_cpp_sha256: {solve_sha} ({len(solve_bytes)} bytes, MATCH)")
         print(f"  original_archive: {total} runs, failed={failed}, not_reached={not_reached}, pos_end_berr={pos_end_be}/512")
         print(f"  original_archive: max_div={max_div:.3e}, max|budget_error|={max_be:.4e}, max_rel={max_be_rel:.4e}")
-        print(f"  original_archive: resolved_groups(km/ke>=1.2 & km/kB>=1.2)={resolved_cnt}/16")
+        print(f"  original_archive: resolved_groups(km/ke>=1.2 & km/kB>=1.2)={resolved_cnt}/16 (fit[1.25-3.75]={resolved_fit_cnt}/16, late[20-35]={resolved_cnt}/16)")
         print(f"  shell_s20_leak: kf=5 has {summary['shell_rounding_analysis']['kf5']['n_s20_modes']} |k|^2=20 modes rounded to k=4; band_round_k2/k2={summary['shell_rounding_analysis']['kf5']['band_round_k2_over_k2']:.6f}")
         print(f"  diff_n24_c0: |Ek_orig-Ek_fe|={summary['differential_checks_n24']['c0']['abs_Ek_orig_minus_fe']:.3e}, tot_red={summary['differential_checks_n24']['c0']['tot_error_reduction']:.2f}x, eblow_red={summary['differential_checks_n24']['c0']['eblow_error_reduction']:.1f}x")
         print(f"  diff_n24_c4: |Ek_orig-Ek_fe|={summary['differential_checks_n24']['c4']['abs_Ek_orig_minus_fe']:.3e}, tot_red={summary['differential_checks_n24']['c4']['tot_error_reduction']:.2f}x, eblow_red={summary['differential_checks_n24']['c4']['eblow_error_reduction']:.1f}x")
         print(f"  ideal_mhd_rk3: dE_ratio={er:.4f}, dHm_ratio={hr:.4f}")
         print(f"  coriolis_rk3_damping: f5_ratio_1_2={r12:.4f}, f5_ratio_2_4={r24:.4f}, f5/f0={abs(c1)/abs(nc1):.1f}x")
-        print(f"  fixed_dns_runs: {total_fixed} runs across {len(FIXED_CONFIGS)} configs, all km/ke>=1.2 & km/kB>=1.2 (min 1.2498), realizability PASS")
+        print(
+            f"  fixed_ensemble_runs: {total_fixed} runs across {len(FIXED_CONFIGS)} configs; "
+            f"unified_resolved={resolved_fixed_fit}/10 ({resolved_fixed_runs}/40 runs, n=64; "
+            f"fit[6-27] min kmax/kB={min(res_fit_kB_vals):.4f}, late[21-45] min={min(res_late_kB_vals):.4f}); "
+            f"marginal=C_h1_f0_n48 (fit={n48_x['kmax_over_kB_fit_6_27']:.4f}, late={n48_x['kmax_over_kB_late_21_45']:.4f}, "
+            f"t45={n48_x['kmax_over_kB_t45']:.4f}, <1.2 in {n48_x['samples_kB_lt_1p2_total']}/60 samples); realizability PASS"
+        )
+        print(
+            f"  revision_1_windows: f5_vs_f0 gB red 6-27={100*r1['f5_vs_f0_finite_window_gB_reduction_6_27']:.1f}% (transient mix), "
+            f"15-27={100*r1['f5_vs_f0_finite_window_gB_reduction_15_27']:.1f}%; "
+            f"A_h1_f5 gB[27-45]={f5_sw['27_45']['gamma_B']:+.4f}; "
+            f"A_h1_f0 gB[27-45]={f0_sw['27_45']['gamma_B']:+.4f} gBL[27-45]={f0_sw['27_45']['gamma_BL']:+.4f} (unsaturated at t=45); "
+            f"kin/nl Eb(45)={r1['kin_over_nl_Eb_t45_ratio']:.2f}x (t=45 only)"
+        )
 
 
 def update_manifest_entry(tmp_root, fname):
@@ -412,6 +543,20 @@ def run_tamper_tests(root):
         with open(sp, "w") as f:
             json.dump(s, f, indent=2)
 
+    def t10_unified_resolution(dst):
+        sp = os.path.join(dst, "summary.json")
+        s = json.load(open(sp))
+        s["fixed_dns_runs"]["configs"][9]["kmax_over_kB_fit_6_27"] += 0.15
+        with open(sp, "w") as f:
+            json.dump(s, f, indent=2)
+
+    def t11_subwindow_rate(dst):
+        sp = os.path.join(dst, "summary.json")
+        s = json.load(open(sp))
+        s["fixed_dns_runs"]["configs"][3]["subwindow_rates"]["15_27"]["gamma_B"] += 0.01
+        with open(sp, "w") as f:
+            json.dump(s, f, indent=2)
+
     tests = [
         ("manifest_sha256_corrupt", t1_manifest_byte),
         ("fam00_solve_lineage_mutated", t2_solve_lineage),
@@ -422,6 +567,8 @@ def run_tamper_tests(root):
         ("ideal_hm_rk3_ratio_broken", t7_ideal_hm_ratio),
         ("coriolis_rk3_ratio_broken", t8_coriolis_ratio),
         ("summary_gamma_mismatch", t9_summary_gamma),
+        ("unified_resolution_mismatch", t10_unified_resolution),
+        ("subwindow_rate_mismatch", t11_subwindow_rate),
     ]
     passed = 0
     for name, fn in tests:
@@ -447,8 +594,12 @@ def main():
         "claim": "partial result",
         "original_runs": 512,
         "original_resolved_groups": 0,
+        "original_resolved_groups_fit": 0,
+        "original_resolved_groups_late": 0,
         "fixed_runs": 40,
         "fixed_configs": len(FIXED_CONFIGS),
+        "fixed_resolved_configs": 9,
+        "fixed_resolved_runs": 36,
         "tamper_tests_passed": tp,
         "tamper_tests_total": tt,
         "verdict": "PASS",

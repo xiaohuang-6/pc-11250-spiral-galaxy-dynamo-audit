@@ -3,13 +3,14 @@ PC-11250 VERIFICATION SUMMARY
   fam00_solve_cpp_sha256: 098afe8ab631060429218c6ac3f72334049adcb5c4e5c5eba13a129b857e1698 (14881 bytes, MATCH)
   original_archive: 512 runs, failed=0, not_reached=0, pos_end_berr=512/512
   original_archive: max_div=1.364e-15, max|budget_error|=1.2053e-02, max_rel=1.3176e-03
-  original_archive: resolved_groups(km/ke>=1.2 & km/kB>=1.2)=0/16
+  original_archive: resolved_groups(km/ke>=1.2 & km/kB>=1.2)=0/16 (fit[1.25-3.75]=0/16, late[20-35]=0/16)
   shell_s20_leak: kf=5 has 24 |k|^2=20 modes rounded to k=4; band_round_k2/k2=0.950864
   diff_n24_c0: |Ek_orig-Ek_fe|=1.000e-10, tot_red=29.30x, eblow_red=949.5x
   diff_n24_c4: |Ek_orig-Ek_fe|=4.000e-10, tot_red=4.53x, eblow_red=255.0x
   ideal_mhd_rk3: dE_ratio=7.9221, dHm_ratio=7.9816
   coriolis_rk3_damping: f5_ratio_1_2=8.0101, f5_ratio_2_4=8.0112, f5/f0=1065.7x
-  fixed_dns_runs: 40 runs across 10 configs, all km/ke>=1.2 & km/kB>=1.2 (min 1.2498), realizability PASS
+  fixed_ensemble_runs: 40 runs across 10 configs; unified_resolved=9/10 (36/40 runs, n=64; fit[6-27] min kmax/kB=1.2929, late[21-45] min=1.2902); marginal=C_h1_f0_n48 (fit=1.1022, late=1.1679, t45=1.2498, <1.2 in 48/60 samples); realizability PASS
+  revision_1_windows: f5_vs_f0 gB red 6-27=57.4% (transient mix), 15-27=38.3%; A_h1_f5 gB[27-45]=+0.0811; A_h1_f0 gB[27-45]=+0.0395 gBL[27-45]=+0.0496 (unsaturated at t=45); kin/nl Eb(45)=22.02x (t=45 only)
   tamper_test [manifest_sha256_corrupt]: CAUGHT (PASS)
   tamper_test [fam00_solve_lineage_mutated]: CAUGHT (PASS)
   tamper_test [orig_reached_target_false]: CAUGHT (PASS)
@@ -19,5 +20,7 @@ PC-11250 VERIFICATION SUMMARY
   tamper_test [ideal_hm_rk3_ratio_broken]: CAUGHT (PASS)
   tamper_test [coriolis_rk3_ratio_broken]: CAUGHT (PASS)
   tamper_test [summary_gamma_mismatch]: CAUGHT (PASS)
-  tamper_tests: 9/9 passed
-VERDICT_JSON: {"claim": "partial result", "fixed_configs": 10, "fixed_runs": 40, "original_resolved_groups": 0, "original_runs": 512, "problem": "PC-11250", "tamper_tests_passed": 9, "tamper_tests_total": 9, "verdict": "PASS"}
+  tamper_test [unified_resolution_mismatch]: CAUGHT (PASS)
+  tamper_test [subwindow_rate_mismatch]: CAUGHT (PASS)
+  tamper_tests: 11/11 passed
+VERDICT_JSON: {"claim": "partial result", "fixed_configs": 10, "fixed_resolved_configs": 9, "fixed_resolved_runs": 36, "fixed_runs": 40, "original_resolved_groups": 0, "original_resolved_groups_fit": 0, "original_resolved_groups_late": 0, "original_runs": 512, "problem": "PC-11250", "tamper_tests_passed": 11, "tamper_tests_total": 11, "verdict": "PASS"}

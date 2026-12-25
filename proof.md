@@ -1,6 +1,6 @@
-# PC-11250: Complete Audit, Numerical Repair, and DNS-Resolved Analysis
+# PC-11250: Complete Audit, Numerical Repair, and Controlled Periodic-Box Analysis
 
-**Submission type:** Partial result (strictly scoped) for `PC-11250` (*Dynamo contributions to magnetic-field growth during spiral-galaxy assembly*).
+**Submission type:** Partial result (strictly scoped) for `PC-11250` (*Dynamo contributions to magnetic-field growth during spiral-galaxy assembly*). *(Revised in `revision-1`: unified resolution metric across old and new runs, withdrawing "all 40 runs DNS-resolved" and "grid convergence once resolved"; finite-window qualification of the `A_h1_f5_n64` vs `A_h1_f0_n64` growth-rate comparison; removal of "nonlinear saturation" wording for `A_h1_f0_n64` at `t = 45` and explicit `t = 45` qualification of the `22.0x` kinematic-vs-nonlinear ratio.)*
 
 ## 1. Shared `fam00` Solver Lineage
 
@@ -48,55 +48,73 @@ In `solve.cpp` lines 27 and 44, `v = 0` sets `(helical = false, 2*Omega = 0)` (C
 
 ## 3. Forensic Resolution Audit of the 512-Run Original Archive
 
-All 512/512 runs completed (`failed = 0`, `reached_target = true`, `div_max <= 1.364e-15`). Late-window (`t >= 20`) viscous and ohmic dissipation rates give `k_eta = (eps_nu / nu^3)^(1/4)`, `k_B = k_eta * sqrt(Pm)`, and `k_max = (n - 1) // 3` (`23` for `n = 72`, `31` for `n = 96`). **0 of 16 `(case, n)` groups meet DNS resolution (`k_max/k_eta >= 1.2` and `k_max/k_B >= 1.2`):**
+All 512/512 runs completed (`failed = 0`, `reached_target = true`, `div_max <= 1.364e-15`). Using one unified integrated-dissipation resolution measure for both the original archive and the new `solve_fixed.cpp.gz` runs — `eps_nu_int(t_0, t_1) = (viscous(t_1) - viscous(t_0)) / (t_1 - t_0)` averaged across replicas, `k_eta = (eps_nu_int / nu^3)^(1/4)`, `k_B = k_eta * sqrt(Pm)`, and `k_max = (n - 1) // 3` (`23` for `n = 72`, `31` for `n = 96`) — **0 of 16 `(case, n)` groups meet DNS resolution (`k_max/k_eta >= 1.2` and `k_max/k_B >= 1.2`)** either over the early fitting window `t = 1.25–3.75` (`k_max/k_eta in [0.604, 0.901]`, `k_max/k_B in [0.216, 0.898]`) or over the late window `t = 20–35` (`k_max/k_eta in [0.618, 0.951]`, `k_max/k_B in [0.228, 0.951]`). The table below reports the late-window (`t = 20–35`) values alongside the fitting-window (`t = 1.25–3.75`) `k_max/k_B`:
 
-| Case | `n` | `Pm` | `2*Omega` | `k_max/k_eta` | `k_max/k_B` | `tail(k^2 Eb)` | `diss_b(k>k_max)` | `gB[1.25-3.75]` | `gBL[20-35]` | `Eb(35)` | `Eb_low/Eb` | `Hm_low(35)` |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 0 | 72 | 1 | 0 | 0.618 | 0.618 | 1.000 | 0.392 | +0.0480 +/- 0.0027 | +0.0317 | 0.0064 | 0.076 | +0.00000 |
-| 0 | 96 | 1 | 0 | 0.832 | 0.832 | 0.959 | 0.230 | +0.0311 +/- 0.0026 | +0.0302 | 0.0051 | 0.083 | -0.00000 |
-| 1 | 72 | 2 | 0 | 0.672 | 0.476 | 1.000 | 0.450 | +0.2515 +/- 0.0021 | +0.0079 | 0.0587 | 0.068 | -0.00000 |
-| 1 | 96 | 2 | 0 | 0.907 | 0.641 | 1.000 | 0.316 | +0.1768 +/- 0.0020 | +0.0145 | 0.0532 | 0.071 | -0.00001 |
-| 2 | 72 | 4 | 0 | 0.669 | 0.335 | 1.000 | 0.520 | +0.4643 +/- 0.0015 | +0.0013 | 0.0899 | 0.051 | +0.00007 |
-| 2 | 96 | 4 | 0 | 0.917 | 0.458 | 1.000 | 0.409 | +0.3426 +/- 0.0016 | +0.0040 | 0.0837 | 0.053 | -0.00004 |
-| 3 | 72 | 8 | 0 | 0.649 | 0.230 | 1.000 | 0.565 | +0.5936 +/- 0.0014 | +0.0005 | 0.1124 | 0.039 | -0.00001 |
-| 3 | 96 | 8 | 0 | 0.890 | 0.315 | 1.000 | 0.479 | +0.4945 +/- 0.0015 | +0.0014 | 0.1038 | 0.041 | -0.00001 |
-| 4 | 72 | 1 | 5 | 0.702 | 0.702 | 0.822 | 0.192 | +0.1397 +/- 0.0035 | +0.0479 | 0.1415 | 0.360 | -0.04213 |
-| 4 | 96 | 1 | 5 | 0.951 | 0.951 | 0.372 | 0.084 | +0.1292 +/- 0.0034 | +0.0471 | 0.1403 | 0.369 | -0.04326 |
-| 5 | 72 | 2 | 5 | 0.690 | 0.488 | 1.000 | 0.305 | +0.3002 +/- 0.0039 | +0.0308 | 0.1470 | 0.275 | -0.03327 |
-| 5 | 96 | 2 | 5 | 0.942 | 0.666 | 0.790 | 0.181 | +0.2527 +/- 0.0034 | +0.0320 | 0.1430 | 0.279 | -0.03261 |
-| 6 | 72 | 4 | 5 | 0.667 | 0.333 | 1.000 | 0.414 | +0.4702 +/- 0.0045 | +0.0271 | 0.1501 | 0.200 | -0.02360 |
-| 6 | 96 | 4 | 5 | 0.914 | 0.457 | 1.000 | 0.297 | +0.3889 +/- 0.0037 | +0.0274 | 0.1423 | 0.198 | -0.02102 |
-| 7 | 72 | 8 | 5 | 0.645 | 0.228 | 1.000 | 0.491 | +0.5887 +/- 0.0043 | +0.0246 | 0.1531 | 0.147 | -0.01597 |
-| 7 | 96 | 8 | 5 | 0.883 | 0.312 | 1.000 | 0.390 | +0.5140 +/- 0.0038 | +0.0245 | 0.1443 | 0.146 | -0.01434 |
+| Case | `n` | `Pm` | `2*Omega` | `k_max/k_B` (`1.25–3.75`) | `k_max/k_eta` (`20–35`) | `k_max/k_B` (`20–35`) | `tail(k^2 Eb)` | `diss_b(k>k_max)` | `gB[1.25-3.75]` | `gBL[20-35]` | `Eb(35)` | `Eb_low/Eb` | `Hm_low(35)` |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 72 | 1 | 0 | 0.604 | 0.618 | 0.618 | 1.000 | 0.392 | +0.0480 +/- 0.0027 | +0.0317 | 0.0064 | 0.076 | +0.00000 |
+| 0 | 96 | 1 | 0 | 0.814 | 0.832 | 0.832 | 0.959 | 0.230 | +0.0311 +/- 0.0026 | +0.0302 | 0.0051 | 0.083 | -0.00000 |
+| 1 | 72 | 2 | 0 | 0.428 | 0.672 | 0.476 | 1.000 | 0.450 | +0.2515 +/- 0.0021 | +0.0079 | 0.0587 | 0.068 | -0.00000 |
+| 1 | 96 | 2 | 0 | 0.577 | 0.907 | 0.641 | 1.000 | 0.316 | +0.1768 +/- 0.0020 | +0.0145 | 0.0532 | 0.071 | -0.00001 |
+| 2 | 72 | 4 | 0 | 0.304 | 0.669 | 0.335 | 1.000 | 0.520 | +0.4643 +/- 0.0015 | +0.0013 | 0.0899 | 0.051 | +0.00007 |
+| 2 | 96 | 4 | 0 | 0.409 | 0.917 | 0.458 | 1.000 | 0.409 | +0.3426 +/- 0.0016 | +0.0040 | 0.0837 | 0.053 | -0.00004 |
+| 3 | 72 | 8 | 0 | 0.216 | 0.649 | 0.230 | 1.000 | 0.565 | +0.5936 +/- 0.0014 | +0.0005 | 0.1124 | 0.039 | -0.00001 |
+| 3 | 96 | 8 | 0 | 0.291 | 0.890 | 0.315 | 1.000 | 0.479 | +0.4945 +/- 0.0015 | +0.0014 | 0.1038 | 0.041 | -0.00001 |
+| 4 | 72 | 1 | 5 | 0.667 | 0.702 | 0.702 | 0.822 | 0.192 | +0.1397 +/- 0.0035 | +0.0479 | 0.1415 | 0.360 | -0.04213 |
+| 4 | 96 | 1 | 5 | 0.898 | 0.951 | 0.951 | 0.372 | 0.084 | +0.1292 +/- 0.0034 | +0.0471 | 0.1403 | 0.369 | -0.04326 |
+| 5 | 72 | 2 | 5 | 0.472 | 0.690 | 0.488 | 1.000 | 0.305 | +0.3002 +/- 0.0039 | +0.0308 | 0.1470 | 0.275 | -0.03327 |
+| 5 | 96 | 2 | 5 | 0.636 | 0.942 | 0.666 | 0.790 | 0.181 | +0.2527 +/- 0.0034 | +0.0320 | 0.1430 | 0.279 | -0.03261 |
+| 6 | 72 | 4 | 5 | 0.334 | 0.667 | 0.333 | 1.000 | 0.414 | +0.4702 +/- 0.0045 | +0.0271 | 0.1501 | 0.200 | -0.02360 |
+| 6 | 96 | 4 | 5 | 0.451 | 0.914 | 0.457 | 1.000 | 0.297 | +0.3889 +/- 0.0037 | +0.0274 | 0.1423 | 0.198 | -0.02102 |
+| 7 | 72 | 8 | 5 | 0.236 | 0.645 | 0.228 | 1.000 | 0.491 | +0.5887 +/- 0.0043 | +0.0246 | 0.1531 | 0.147 | -0.01597 |
+| 7 | 96 | 8 | 5 | 0.319 | 0.883 | 0.312 | 1.000 | 0.390 | +0.5140 +/- 0.0038 | +0.0245 | 0.1443 | 0.146 | -0.01434 |
 
 Key forensic findings:
 1. **Severe under-resolution and cubic-corner pile-up:** `tail(k^2 Eb) = 1.000` in **13 / 16** groups. Because dealiasing is componentwise (`max(|k_i|) < n/3`), `8.4%–56.5%` of binned Ohmic dissipation sits in anisotropic cube corners with rounded bin `k > k_max` (up to **47.9%** at Case 3, `n = 96`, and **56.5%** at `n = 72`).
 2. **Spurious growth-rate inflation at `n = 72`:** Going from `n = 72` to `n = 96`, early kinematic growth rates `gB[1.25-3.75]` drop by **`-35%`** (Case 0), **`-30%`** (Case 1), **`-26%`** (Case 2), **`-17%`** (Case 3), **`-8%`** (Case 4), **`-16%`** (Case 5), **`-17%`** (Case 6), and **`-13%`** (Case 7) — i.e., under-resolved `n = 72` inflates `gB` by **`+8%` to `+54%`**!
 3. **Bihelical signature and incomplete saturation at `t = 35`:** Consistent with Brandenburg (2001, `astro-ph/0006186`), positive kinetic helicity forcing generates negative large-scale magnetic helicity (`Hm_low < 0`, `|Hm_low|/(2 Eb_low) = 0.34–0.41`) and positive small-scale helicity (`Hm_high > 0`), whereas nonhelical Cases 0–3 stay at `Hm_low ~ 0` (`|Hm_low|/(2 Eb_low) ~ 0.014`). However, all helical runs (`Cases 4–7`) are **still growing** at `t = 35` (`gBL[20-35] = +0.0245` to `+0.0479`), far short of the resistive saturation timescale `t_res = 1/(2 eta k_1^2) = 100` (`Pm = 1`) to `800` (`Pm = 8`).
 
-## 4. DNS-Resolved `solve_fixed.cpp.gz` Ensemble (40 Runs, 10 Configs, All `k_max/k_eta >= 1.2` and `k_max/k_B >= 1.2`, Min `1.2498`)
+## 4. `solve_fixed.cpp.gz` Ensemble (40 Runs, 10 Configs: 9/10 Configs / 36/40 Runs DNS-Resolved Under Unified Metric; `C_h1_f0_n48` Marginally Under-Resolved)
 
-All 40 runs (`kf = 4, eps = 0.06, drag = 0, seedB = 0.02, T = 45, 4 paired reps`) pass `failed = 0`, `max_herm_err <= 1e-14`, `max_div_u, max_div_b <= 1e-14`, exact shellwise magnetic-helicity realizability `|Hm_k| <= 2 Eb_k / max(k-0.5, 0.5)`, `|eblow_budget_error| <= 7.42e-8`, and `|Hm_budget_error| <= 1.09e-6`:
+Applying the **exact same integrated-dissipation resolution measure** used in Section 3 to the new runs (`kf = 4, eps = 0.06, drag = 0, seedB = 0.02, T = 45, 4 paired reps`):
+- **9 of 10 configs (`36 / 40` runs, all `n = 64`)** satisfy `k_max/k_eta >= 1.2` and `k_max/k_B >= 1.2` over both the `t = 6–27` fitting window (`k_max/k_B in [1.2929, 1.5440]`, `0/32` samples `< 1.2` in every config) and the `t >= 20` late window `t = 21–45` (`k_max/k_B in [1.2902, 1.6417]`), as well as at `t = 45` (`k_max/k_B in [1.2752, 1.7194]`). (One early transient sample in `B_pm4_h1_f5_n64`, rep 3 at `t = 3`, sits slightly below threshold at `k_max/k_B = 1.1965`; all other `539/540` samples across the nine `n = 64` configs are `>= 1.2`.)
+- **Correction (`C_h1_f0_n48`, `4 / 40` runs, `n = 48`):** We **withdraw** the earlier statement that all 40 new runs are DNS-resolved. Its stored `k_max/k_B` is `< 1.2` in **`48 / 60`** samples, including **`32 / 32`** samples in the `t = 6–27` fitting window (replica means **`1.0707–1.1387`**, sample range `1.0437–1.1916`; unified integrated `t = 6–27` value **`1.1022`**). Over the late window `t >= 20` (`t = 21–45`), the unified integrated value is **`1.1679`** (using `mean(eps_nu_exact)` gives `1.1669`). The previously quoted **`1.2498`** is **only** the `t = 45` replica mean, where Lorentz feedback had lowered `Ek` from `0.153` to `0.086` and reduced viscous dissipation.
 
-| Config | `n` | `Pm` | `2*Omega` | `h` | `lin` | `Re_L` | `Rm_L` | `k_max/k_eta` | `k_max/k_B` | `tail(k^2 Eb)` | `corner_b` | `gB[6-27]` | `gBL[6-27]` | `Eb(45)` | `Eb_low/Eb` | `Hm_low(45)` |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `A_h0_f0_n64` | 64 | 1 | 0 | 0 | 0 | 14.6 | 14.6 | 1.535 | 1.535 | 0.104 | 0.027 | -0.0621 +/- 0.0026 | -0.0609 | 1.15e-6 | 0.238 | +3.0e-9 |
-| `A_h0_f5_n64` | 64 | 1 | 5 | 0 | 0 | 17.2 | 17.2 | 1.527 | 1.527 | 0.050 | 0.011 | -0.0697 +/- 0.0061 | -0.0640 | 3.65e-7 | 0.342 | +3.6e-9 |
-| `A_h1_f0_n64` | 64 | 1 | 0 | 1 | 0 | 12.5 | 12.5 | 1.719 | 1.719 | 0.022 | 0.006 | +0.0872 +/- 0.0023 | +0.0953 | 4.14e-2 | 0.495 | -2.37e-2 |
-| `A_h1_f5_n64` | 64 | 1 | 5 | 1 | 0 | 20.0 | 20.0 | 1.534 | 1.534 | 0.031 | 0.007 | +0.0372 +/- 0.0042 | +0.0491 | 6.49e-3 | 0.480 | -2.61e-3 |
-| `A_h1_f0_kin_n64` | 64 | 1 | 0 | 1 | 1 | 16.6 | 16.6 | 1.544 | 1.544 | 0.086 | 0.021 | +0.0956 +/- 0.0033 | +0.1013 | 9.12e-1 | 0.315 | -2.16e-1 |
-| `B_pm2_nl_n64` | 64 | 2 | 5 | 1 | 0 | 11.4 | 22.7 | 1.890 | 1.336 | 0.057 | 0.014 | +0.0199 +/- 0.0067 | +0.0377 | 3.90e-3 | 0.396 | -1.33e-3 |
-| `B_pm2_kin_n64` | 64 | 2 | 5 | 1 | 1 | 11.7 | 23.4 | 1.870 | 1.322 | 0.073 | 0.017 | +0.0204 +/- 0.0068 | +0.0382 | 5.24e-3 | 0.378 | -1.57e-3 |
-| `B_pm4_h1_f5_n64` | 64 | 4 | 5 | 1 | 0 | 5.9 | 23.6 | 2.550 | 1.275 | 0.047 | 0.012 | -0.0084 +/- 0.0034 | +0.0154 | 4.03e-4 | 0.431 | -1.50e-4 |
-| `B_pm4_h0_f0_n64` | 64 | 4 | 0 | 0 | 0 | 5.8 | 23.2 | 2.581 | 1.291 | 0.226 | 0.063 | -0.0141 +/- 0.0030 | -0.0135 | 1.04e-4 | 0.148 | +8.0e-7 |
-| `C_h1_f0_n48` | 48 | 1 | 0 | 1 | 0 | 12.1 | 12.1 | 1.250 | 1.250 | 0.142 | 0.043 | +0.0843 +/- 0.0015 | +0.0920 | 3.95e-2 | 0.508 | -2.24e-2 |
+All 40 runs pass `failed = 0`, `max_herm_err <= 1e-14`, `max_div_u, max_div_b <= 1e-14`, exact shellwise magnetic-helicity realizability `|Hm_k| <= 2 Eb_k / max(k-0.5, 0.5)`, `|eblow_budget_error| <= 7.42e-8`, and `|Hm_budget_error| <= 1.09e-6`:
 
-Main scientific findings from the resolved runs:
-1. **Disentangling the helicity–rotation confound (`A_*`, `Pm = 1`):** Kinetic helicity alone (`h = 1, 2*Omega = 0`) drives the entire `alpha^2` dynamo (`gB = +0.0872`, `Eb(45) = 0.0414`, `Eb_low/Eb = 0.495`). Rotation alone (`h = 0, 2*Omega = 5`) leaves `Hk_rel = 0.000` and decays (`gB = -0.0697`), matching `(h = 0, 2*Omega = 0)` (`-0.0621`). Adding rotation to helical forcing **suppresses** the `alpha^2` growth rate by **`57%`** (`+0.0872 -> +0.0372`, `Eb(45)` drops `6.4x`), consistent with inertial waves / Coriolis decorrelation reducing the effective turbulent correlation time and relative helicity (`Hk_rel: +0.957 -> +0.906`).
-2. **Paired kinematic vs. nonlinear Lorentz quenching:** At `Pm = 1, h = 1, 2*Omega = 0`, Lorentz back-reaction cuts `Eb(45)` by **`22.0x`** (`0.9117 -> 0.0414`), suppresses `Ek` (`0.1488 -> 0.0909`), and shifts the magnetic spectrum strongly toward large scales (`Eb_low/Eb: 0.315 -> 0.495`). At `Pm = 2, h = 1, 2*Omega = 5`, where `Eb/Ek` only reaches `3.1%` at `t = 45`, quenching is just beginning (`Eb: 5.24e-3 -> 3.90e-3`, `-25.5%`). (Note: total `Ek + Eb` is intentionally not conserved in `linear = 1` kinematic runs because Lorentz work `-u . (J x B)` is omitted; magnetic energy and helicity sub-budgets still close to `<= 3.6e-8` and `<= 7.4e-7`.)
-3. **Scale-by-scale velocity-band induction (`Tb_band_split`):** In `A_h1_f0_n64` during early growth (`t = 15`), `u_force` supplies **`+7.3e-5` (`72%`)** of induction work into `B_low` and `u_low` supplies **`+2.8e-5` (`28%`)**, with `u_high` negligible. At nonlinear saturation (`t = 45`), `u_force -> B_low` remains strongly positive (`+3.73e-3`) while both `u_low` (`-2.96e-4`) and `u_high` (`-9.37e-4`) act as nonlinear drains on `B_low`. By contrast, in rotating `A_h1_f5_n64` at `t = 45`, inverse-cascaded `u_low` provides `+4.66e-4` (`58%`) of the net `B_low` induction work vs `+3.50e-4` (`44%`) from `u_force`.
-4. **Low-`Re`, moderate-`Pm` resolved regime (`B_pm4_*`):** At `Re_L = 5.8–5.9, Rm_L = 23.2–23.6, Pm = 4`, the nonhelical small-scale dynamo remains subcritical (`gB = -0.0141 +/- 0.0030`, consistent with the elevated critical `Rm_c` at low `Re`; Schekochihin et al. 2004, `astro-ph/0312046`), whereas helical forcing sustains positive large-scale growth (`gBL = +0.0154 +/- 0.0023`, `Hm_low = -1.50e-4`). Even at `k_max/k_B = 1.29`, the nonhelical `Pm = 4` run retains `tail(k^2 Eb) = 0.226` (`corner_b = 0.063`) because folded fields accumulate energy near `k_B`, highlighting that small-scale dynamos require higher `k_max/k_B` than `alpha^2` dynamos.
-5. **Grid convergence once resolved (`C_h1_f0_n48` vs `A_h1_f0_n64`):** Raising `k_max/k_B` from `1.250` (`n = 48`) to `1.719` (`n = 64`) shifts `gB` by only `+3.4%` (`+0.0843 -> +0.0872`, `1.06 sigma`), `gBL` by `+3.6%` (`+0.0920 -> +0.0953`, `0.73 sigma`), `Eb(45)` by `+4.7%`, and `Eb_low(45)` by `+2.3%`, while reducing `corner_b` from `4.29%` to `0.57%` — contrasting sharply with the `8%–54%` shifts in the under-resolved original archive.
+| Config | `n` | `Pm` | `2*Omega` | `h` | `lin` | `Re_L(45)` | `Rm_L(45)` | `k_max/k_B` (`6–27`) | `k_max/k_B` (`21–45`) | `k_max/k_B` (`45`) | `<1.2` | `tail(k^2 Eb)` | `corner_b` | `gB[6-27]` | `gBL[6-27]` | `Eb(45)` | `Eb_low/Eb` | `Hm_low(45)` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `A_h0_f0_n64` | 64 | 1 | 0 | 0 | 0 | 14.6 | 14.6 | 1.539 | 1.532 | 1.535 | 0/60 | 0.104 | 0.027 | -0.0621 +/- 0.0026 | -0.0609 | 1.15e-6 | 0.238 | +3.0e-9 |
+| `A_h0_f5_n64` | 64 | 1 | 5 | 0 | 0 | 17.2 | 17.2 | 1.540 | 1.527 | 1.527 | 0/60 | 0.050 | 0.011 | -0.0697 +/- 0.0061 | -0.0640 | 3.65e-7 | 0.342 | +3.6e-9 |
+| `A_h1_f0_n64` | 64 | 1 | 0 | 1 | 0 | 12.5 | 12.5 | 1.544 | 1.642 | 1.719 | 0/60 | 0.022 | 0.006 | +0.0872 +/- 0.0023 | +0.0953 | 4.14e-2 | 0.495 | -2.37e-2 |
+| `A_h1_f5_n64` | 64 | 1 | 5 | 1 | 0 | 20.0 | 20.0 | 1.541 | 1.535 | 1.534 | 0/60 | 0.031 | 0.007 | +0.0372 +/- 0.0042 | +0.0491 | 6.49e-3 | 0.480 | -2.61e-3 |
+| `A_h1_f0_kin_n64` | 64 | 1 | 0 | 1 | 1 | 16.6 | 16.6 | 1.531 | 1.542 | 1.544 | 0/60 | 0.086 | 0.021 | +0.0956 +/- 0.0033 | +0.1013 | 9.12e-1 | 0.315 | -2.16e-1 |
+| `B_pm2_nl_n64` | 64 | 2 | 5 | 1 | 0 | 11.4 | 22.7 | 1.350 | 1.341 | 1.336 | 0/60 | 0.057 | 0.014 | +0.0199 +/- 0.0067 | +0.0377 | 3.90e-3 | 0.396 | -1.33e-3 |
+| `B_pm2_kin_n64` | 64 | 2 | 5 | 1 | 1 | 11.7 | 23.4 | 1.349 | 1.338 | 1.322 | 0/60 | 0.073 | 0.017 | +0.0204 +/- 0.0068 | +0.0382 | 5.24e-3 | 0.378 | -1.57e-3 |
+| `B_pm4_h1_f5_n64` | 64 | 4 | 5 | 1 | 0 | 5.9 | 23.6 | 1.293 | 1.291 | 1.275 | 1/60 | 0.047 | 0.012 | -0.0084 +/- 0.0034 | +0.0154 | 4.03e-4 | 0.431 | -1.50e-4 |
+| `B_pm4_h0_f0_n64` | 64 | 4 | 0 | 0 | 0 | 5.8 | 23.2 | 1.293 | 1.290 | 1.291 | 0/60 | 0.226 | 0.063 | -0.0141 +/- 0.0030 | -0.0135 | 1.04e-4 | 0.148 | +8.0e-7 |
+| `C_h1_f0_n48` | 48 | 1 | 0 | 1 | 0 | 12.1 | 12.1 | **1.102** | **1.168** | 1.250 | **48/60** | 0.142 | 0.043 | +0.0843 +/- 0.0015 | +0.0920 | 3.95e-2 | 0.508 | -2.24e-2 |
+
+*(Note: for all `Pm >= 1` runs, `k_max/k_eta = sqrt(Pm) * (k_max/k_B) >= k_max/k_B`; exact `k_max/k_eta` values for every config and window are stored in `summary.json` and checked by `verify.py`.)*
+
+### Sub-Window Growth Rates (`mean ± SE` across 4 paired reps)
+
+Because `A_h1_f5_n64` undergoes a pronounced initial transient and `A_h1_f0_n64` undergoes nonlinear slowing without leveling off by `t = 45`, single-window `t = 6–27` fits cannot represent asymptotic growth rates:
+
+| Window | `A_h1_f0_n64` `gB` / `gBL` | `A_h1_f5_n64` `gB` / `gBL` | `A_h1_f0_kin_n64` `gB` / `gBL` | `f5` vs `f0` `gB` diff |
+|---|---:|---:|---:|---:|
+| `t = 6–15` | `+0.0744 ± 0.0041` / `+0.0887 ± 0.0042` | `+0.0002 ± 0.0091` / `+0.0276 ± 0.0078` | `+0.0770 ± 0.0041` / `+0.0906 ± 0.0040` | `-99.7%` (transient) |
+| `t = 15–27` | `+0.0923 ± 0.0011` / `+0.0974 ± 0.0026` | `+0.0570 ± 0.0019` / `+0.0612 ± 0.0027` | `+0.1061 ± 0.0036` / `+0.1071 ± 0.0048` | `-38.3%` (finite window) |
+| `t = 6–27` | `+0.0872 ± 0.0023` / `+0.0953 ± 0.0037` | `+0.0372 ± 0.0042` / `+0.0491 ± 0.0035` | `+0.0956 ± 0.0033` / `+0.1013 ± 0.0046` | `-57.4%` (mixes transient + growth) |
+| `t = 27–45` | `+0.0395 ± 0.0034` / `+0.0496 ± 0.0040` | `+0.0811 ± 0.0051` / `+0.0820 ± 0.0045` | `+0.1116 ± 0.0051` / `+0.1116 ± 0.0050` | `+105.2%` (`f0` slowing, `f5` weak-field) |
+| `t = 36–45` | `+0.0280 ± 0.0036` / `+0.0371 ± 0.0023` | `+0.0844 ± 0.0066` / `+0.0874 ± 0.0076` | `+0.1143 ± 0.0067` / `+0.1148 ± 0.0077` | `+201.4%` (`f0` still growing) |
+
+Main scientific findings from the new ensemble:
+1. **Disentangling the helicity–rotation confound (`A_*`, `Pm = 1`, `n = 64`, all resolved):** Kinetic helicity alone (`h = 1, 2*Omega = 0`) drives the `alpha^2` dynamo (`gB[6–27] = +0.0872 ± 0.0023`, `Eb(45) = 0.0414`, `Eb_low/Eb = 0.495`). Rotation alone (`h = 0, 2*Omega = 5`) leaves `Hk_rel(45) = 0.000` and decays in every window (`gB[6–27] = -0.0697 ± 0.0061`, `gB[27–45] = -0.0461 ± 0.0036`), matching `(h = 0, 2*Omega = 0)` (`gB[6–27] = -0.0621 ± 0.0026`, `gB[27–45] = -0.0534 ± 0.0049`). **Finite-window rotation comparison (revised):** Comparing `A_h1_f5_n64` to `A_h1_f0_n64`, the `57.4%` lower `gB` (`+0.0872 -> +0.0372`; `Eb(45)` `6.38x` lower at `t = 45` only) is **strictly a finite-window comparison for `t = 6–27`**, which mixes an initial transient (`t = 6–15`, `gB = +0.0002 ± 0.0091`) with accelerating growth (`t = 15–27`, `gB = +0.0570 ± 0.0019`, **`38.3%`** below `A_h1_f0_n64`'s `+0.0923 ± 0.0011`). By `t = 27–45`, still in the weak-field phase (`Eb/Ek = 0.0021 -> 0.0380`), `A_h1_f5_n64` accelerates to `gB = +0.0811 ± 0.0051` (`+0.0844 ± 0.0066` over `t = 36–45`), while even `A_h1_f0_kin_n64` shifts from `+0.0770` (`t = 6–15`) to `+0.1116` (`t = 27–45`). We therefore **withdraw** any claim of an asymptotic `57%` rotational suppression factor; measuring an asymptotic suppression factor would require longer runs where both configurations exhibit constant weak-field growth rates.
+2. **Paired kinematic vs. nonlinear Lorentz quenching (time-specific ratios):** At `Pm = 1, h = 1, 2*Omega = 0`, Lorentz back-reaction cuts `Eb` by **`22.0x` specifically at `t = 45`** (`0.9117 -> 0.0414`; earlier snapshots: `1.56x` at `t = 27`, `4.88x` at `t = 36`), suppresses `Ek` (`0.1488 -> 0.0909`), and shifts the magnetic spectrum toward large scales (`Eb_low/Eb: 0.315 -> 0.495`). **This `22.0x` factor is specific to `t = 45`**, because the kinematic run continues growing exponentially (`gB[27–45] = +0.1116 ± 0.0051`, `Eb/Ek = 6.13` at `t = 45`) while the nonlinear run `A_h1_f0_n64` is nonlinearly slowed **but remains unsaturated at `t = 45`**: over `t = 27–45`, its fitted rates are still **`gB = +0.0395 ± 0.0034`** and **`gBL = +0.0496 ± 0.0040`** (with `gBL` **above** the `+0.0245` to `+0.0479` range for which Section 3 classifies the original helical runs as unsaturated), and over `t = 36–45` they remain `gB = +0.0280 ± 0.0036` and `gBL = +0.0371 ± 0.0023` (`Eb/Ek = 0.456`, climbing from `0.330` at `t = 39` and `0.382` at `t = 42`). At `Pm = 2, h = 1, 2*Omega = 5`, where `Eb/Ek` reaches `3.1%` at `t = 45`, Lorentz feedback lowers `Eb` by `25.5%` **at `t = 45`** (`5.24e-3 -> 3.90e-3`). (Note: total `Ek + Eb` is intentionally not conserved in `linear = 1` kinematic runs because Lorentz work `-u . (J x B)` is omitted; magnetic energy and helicity sub-budgets still close to `<= 3.6e-8` and `<= 7.4e-7`.)
+3. **Scale-by-scale velocity-band induction (`Tb_band_split`):** In `A_h1_f0_n64` during early growth (`t = 15`), `u_force` supplies **`+7.32e-5` (`72.1%`)** of induction work into `B_low` and `u_low` supplies **`+2.83e-5` (`27.9%`)**, with `u_high` negligible (`+8.64e-8`, `0.1%`). At **`t = 45` (during nonlinear slowing, while still growing and not yet saturated)**, `u_force -> B_low` remains strongly positive (`+3.72e-3`) while both `u_low` (`-2.96e-4`) and `u_high` (`-9.37e-4`) act as nonlinear drains on `B_low`. By contrast, in rotating `A_h1_f5_n64` at `t = 45` (still weak-field, `Eb/Ek = 0.038`), inverse-cascaded `u_low` provides `+4.66e-4` (`58.2%`) of the net `B_low` induction work (`+8.01e-4`) vs `+3.50e-4` (`43.7%`) from `u_force` and `-1.50e-5` (`-1.9%`) from `u_high`.
+4. **Low-`Re`, moderate-`Pm` resolved regime (`B_pm4_*`, `n = 64`):** At `Re_L = 5.8–5.9, Rm_L = 23.2–23.6, Pm = 4`, the nonhelical small-scale dynamo remains subcritical (`gB[6–27] = -0.0141 ± 0.0030`, `gB[27–45] = -0.0126 ± 0.0014`, consistent with the elevated critical `Rm_c` at low `Re`; Schekochihin et al. 2004, `astro-ph/0312046`), whereas helical forcing sustains positive large-scale growth (`gBL[6–27] = +0.0154 ± 0.0023`, `gBL[27–45] = +0.0373 ± 0.0017`, `Hm_low(45) = -1.50e-4`). Even at `k_max/k_B = 1.29` (fit/late/end), the nonhelical `Pm = 4` run retains `tail(k^2 Eb) = 0.226` (`corner_b = 0.063`) because folded fields accumulate energy near `k_B`, highlighting that small-scale dynamos require higher `k_max/k_B` than `alpha^2` dynamos.
+5. **Marginal-resolution vs. resolved sensitivity check (`C_h1_f0_n48` vs `A_h1_f0_n64`, revised):** We **withdraw** the earlier characterization of this pair as "grid convergence once resolved," because `C_h1_f0_n48` is marginally under-resolved over the fitting window (`k_max/k_B = 1.1022` in `t = 6–27`, `32/32` samples `< 1.2`) and over `t >= 20` (`1.1679`, reaching `1.2498` only at `t = 45`). As a marginal-vs-resolved sensitivity comparison (`1.102 -> 1.544` in `t = 6–27`; `1.168 -> 1.642` in `t = 21–45`; `1.250 -> 1.719` at `t = 45`), `gB[6–27]` shifts by `+3.5%` (`+0.0843 -> +0.0872`, `1.06 sigma`), `gBL[6–27]` by `+3.6%` (`+0.0920 -> +0.0953`, `0.74 sigma`), `Eb(45)` by `+4.7%`, and `Eb_low(45)` by `+2.3%`, while `corner_b(45)` drops from `4.29%` to `0.57%`. Establishing formal grid convergence between two fully resolved grids will require a second grid (e.g., `n >= 80`) that satisfies `k_max/k_B >= 1.2` across the entire fitting window.
 
 ## 5. Astrophysical Scope Limitations (What Remains Open)
 
