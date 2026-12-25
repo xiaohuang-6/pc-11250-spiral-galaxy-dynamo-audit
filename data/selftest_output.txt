@@ -1,0 +1,16 @@
+selftest:
+  herm_max=0
+  div_u_max=3.103167692e-17
+  div_b_max=2.63797774e-18
+  helical_init_Hk_over_2kmE=1
+  parseval_J2_rel_err=2.749847551e-15
+  band_split_low_err=0
+  band_split_high_err=0
+  ideal_dE_dt02=4.492225705e-07 ideal_dE_dt01=5.670463821e-08 ratio=7.922148605
+  ideal_dHm_dt02=1.50323005e-07 ideal_dHm_dt01=1.883378152e-08 ratio=7.981562535
+  fe_dt02_tot=0.001078089321 ebl=4.114484676e-07 hm=4.95308337e-06 hml=2.637394604e-06
+  rk3_dt02_tot=2.108630113e-05 ebl=3.423905674e-08 hm=3.343609154e-07 hml=1.434760061e-08
+  rk3_dt01_tot=2.624066713e-06 ebl=4.238919177e-09 hm=4.135449286e-08 hml=1.772089732e-09
+  rk3_tot_ratio=8.035733631 rk3_ebl_ratio=8.077308228 rk3_hm_ratio=8.085237957 rk3_hml_ratio=8.096430077
+  speedup_vs_fe_tot=51.12747437
+  PASS=true

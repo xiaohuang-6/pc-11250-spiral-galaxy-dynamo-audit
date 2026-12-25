@@ -1,0 +1,23 @@
+PC-11250 VERIFICATION SUMMARY
+  data_files_verified: 34 (manifest SHA-256 + byte size exact)
+  fam00_solve_cpp_sha256: 098afe8ab631060429218c6ac3f72334049adcb5c4e5c5eba13a129b857e1698 (14881 bytes, MATCH)
+  original_archive: 512 runs, failed=0, not_reached=0, pos_end_berr=512/512
+  original_archive: max_div=1.364e-15, max|budget_error|=1.2053e-02, max_rel=1.3176e-03
+  original_archive: resolved_groups(km/ke>=1.2 & km/kB>=1.2)=0/16
+  shell_s20_leak: kf=5 has 24 |k|^2=20 modes rounded to k=4; band_round_k2/k2=0.950864
+  diff_n24_c0: |Ek_orig-Ek_fe|=1.000e-10, tot_red=29.30x, eblow_red=949.5x
+  diff_n24_c4: |Ek_orig-Ek_fe|=4.000e-10, tot_red=4.53x, eblow_red=255.0x
+  ideal_mhd_rk3: dE_ratio=7.9221, dHm_ratio=7.9816
+  coriolis_rk3_damping: f5_ratio_1_2=8.0101, f5_ratio_2_4=8.0112, f5/f0=1065.7x
+  fixed_dns_runs: 40 runs across 10 configs, all km/ke>=1.2 & km/kB>=1.2 (min 1.2498), realizability PASS
+  tamper_test [manifest_sha256_corrupt]: CAUGHT (PASS)
+  tamper_test [fam00_solve_lineage_mutated]: CAUGHT (PASS)
+  tamper_test [orig_reached_target_false]: CAUGHT (PASS)
+  tamper_test [orig_budget_error_sign_flip]: CAUGHT (PASS)
+  tamper_test [orig_div_max_spike]: CAUGHT (PASS)
+  tamper_test [diff_fe_ek_parity_broken]: CAUGHT (PASS)
+  tamper_test [ideal_hm_rk3_ratio_broken]: CAUGHT (PASS)
+  tamper_test [coriolis_rk3_ratio_broken]: CAUGHT (PASS)
+  tamper_test [summary_gamma_mismatch]: CAUGHT (PASS)
+  tamper_tests: 9/9 passed
+VERDICT_JSON: {"claim": "partial result", "fixed_configs": 10, "fixed_runs": 40, "original_resolved_groups": 0, "original_runs": 512, "problem": "PC-11250", "tamper_tests_passed": 9, "tamper_tests_total": 9, "verdict": "PASS"}

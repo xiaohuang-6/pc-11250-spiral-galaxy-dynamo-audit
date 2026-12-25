@@ -1,0 +1,461 @@
+#!/usr/bin/env python3
+"""Pure Python 3 stdlib verification suite for PC-11250 audit & DNS package."""
+
+import gzip
+import hashlib
+import json
+import math
+import os
+import shutil
+import statistics
+import sys
+import tempfile
+
+EXPECTED_ORIG_SOLVE_SHA256 = "098afe8ab631060429218c6ac3f72334049adcb5c4e5c5eba13a129b857e1698"
+EXPECTED_ORIG_SOLVE_BYTES = 14881
+
+FIXED_CONFIGS = [
+    "A_h0_f0_n64",
+    "A_h0_f5_n64",
+    "A_h1_f0_n64",
+    "A_h1_f5_n64",
+    "A_h1_f0_kin_n64",
+    "B_pm2_nl_n64",
+    "B_pm2_kin_n64",
+    "B_pm4_h1_f5_n64",
+    "B_pm4_h0_f0_n64",
+    "C_h1_f0_n48",
+]
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load_gz(data_dir, name):
+    with gzip.open(os.path.join(data_dir, name), "rt") as f:
+        return json.load(f)
+
+
+def lin_slope(xs, ys):
+    mx = statistics.mean(xs)
+    my = statistics.mean(ys)
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
+
+
+def bin_diss(spec, coef):
+    return 2.0 * coef * sum((k * k) * e for k, e in enumerate(spec))
+
+
+def shell_stats(kf):
+    lo_cut2 = (kf - 0.6) ** 2
+    n_low = n_s20 = n_band = 0
+    s_b = rs_b = 0
+    for x in range(-12, 13):
+        for y in range(-12, 13):
+            for z in range(-12, 13):
+                s = x * x + y * y + z * z
+                if s == 0:
+                    continue
+                km = math.sqrt(s)
+                if s <= lo_cut2:
+                    n_low += 1
+                if s == 20:
+                    n_s20 += 1
+                if abs(km - kf) <= 0.55:
+                    n_band += 1
+                    rk = round(km)
+                    s_b += s
+                    rs_b += rk * rk
+    return n_low, n_s20, n_band, rs_b / s_b
+
+
+def assert_close(label, got, want, tol=1e-9):
+    if not (math.isfinite(got) and math.isfinite(want) and abs(got - want) <= tol):
+        raise AssertionError(f"{label}: got={got!r} want={want!r} tol={tol}")
+
+
+def verify_root(root, verbose=True):
+    data_dir = os.path.join(root, "data")
+    summary_path = os.path.join(root, "summary.json")
+    manifest_path = os.path.join(data_dir, "manifest.json")
+
+    with open(summary_path, "r") as f:
+        summary = json.load(f)
+    with open(manifest_path, "r") as f:
+        dman = json.load(f)
+
+    # 1. Data manifest SHA-256 & byte-size check
+    actual_files = sorted(fn for fn in os.listdir(data_dir) if fn != "manifest.json")
+    if actual_files != sorted(dman.keys()):
+        raise AssertionError("data/ file list mismatch with data/manifest.json")
+    for fn, meta in dman.items():
+        p = os.path.join(data_dir, fn)
+        sz = os.path.getsize(p)
+        if sz != meta["bytes"]:
+            raise AssertionError(f"size mismatch for {fn}: {sz} != {meta['bytes']}")
+        dig = sha256_file(p)
+        if dig != meta["sha256"]:
+            raise AssertionError(f"sha256 mismatch for {fn}: {dig} != {meta['sha256']}")
+
+    # 2. Shared fam00 lineage hash check
+    with gzip.open(os.path.join(data_dir, "solve.cpp.gz"), "rb") as f:
+        solve_bytes = f.read()
+    solve_sha = hashlib.sha256(solve_bytes).hexdigest()
+    if solve_sha != EXPECTED_ORIG_SOLVE_SHA256 or len(solve_bytes) != EXPECTED_ORIG_SOLVE_BYTES:
+        raise AssertionError(f"solve.cpp lineage mismatch: sha={solve_sha} len={len(solve_bytes)}")
+    if summary["fam00_lineage"]["solve_cpp_sha256"] != solve_sha:
+        raise AssertionError("summary.json solve_cpp_sha256 mismatch")
+
+    with gzip.open(os.path.join(data_dir, "solve_fixed.cpp.gz"), "rb") as f:
+        sf_sha = hashlib.sha256(f.read()).hexdigest()
+    if summary["fam00_lineage"]["solve_fixed_cpp_sha256"] != sf_sha:
+        raise AssertionError("summary.json solve_fixed_cpp_sha256 mismatch")
+
+    # 3. Analytical shell-rounding & s==20 bin-boundary check
+    for kf_val, key in [(5.0, "kf5"), (4.0, "kf4")]:
+        nl, ns20, nb, rat = shell_stats(kf_val)
+        sh = summary["shell_rounding_analysis"][key]
+        if (sh["n_low_modes"], sh["n_s20_modes"], sh["n_band_modes"]) != (nl, ns20, nb):
+            raise AssertionError(f"shell mode count mismatch for {key}")
+        assert_close(f"shell_{key}_round_ratio", rat, sh["band_round_k2_over_k2"], 1e-12)
+    if summary["shell_rounding_analysis"]["kf5"]["n_s20_modes"] != 24:
+        raise AssertionError("expected 24 |k|^2=20 modes")
+
+    # 4. Full 512-run original PC-11250 archive audit
+    groups = {}
+    total = failed = not_reached = pos_end_be = 0
+    max_div = max_be = max_be_rel = 0.0
+    for fi in range(4):
+        d = load_gz(data_dir, f"orig_results_{fi}.json.gz")
+        if d["problem"] != "PC-11250" or d["task"] != fi:
+            raise AssertionError(f"bad header in orig_results_{fi}.json.gz")
+        failed += d["failed"]
+        for j, c in enumerate(d["cases"]):
+            total += 1
+            if c["case"] != fi * 2 + (j % 2):
+                raise AssertionError(f"case parity mismatch in task {fi} idx {j}")
+            if not c["reached_target"]:
+                not_reached += 1
+            if c["samples"][-1]["budget_error"] > 0:
+                pos_end_be += 1
+            groups.setdefault((c["case"], c["n"]), []).append(c)
+            for s in c["samples"]:
+                if s["div_max"] > 2e-15:
+                    raise AssertionError(f"div_max exceeded 2e-15: {s['div_max']}")
+                max_div = max(max_div, s["div_max"])
+                max_be = max(max_be, abs(s["budget_error"]))
+                max_be_rel = max(max_be_rel, abs(s["budget_error"]) / (c["initial"] + s["input"]))
+
+    orig = summary["original_archive"]
+    if total != 512 or failed != 0 or not_reached != 0:
+        raise AssertionError(f"unexpected archive counts: total={total} failed={failed} not_reached={not_reached}")
+    if pos_end_be != 512:
+        raise AssertionError(f"expected 512/512 positive final budget_error, got {pos_end_be}")
+    if orig["total_runs"] != total or orig["positive_end_budget_error_count"] != pos_end_be:
+        raise AssertionError("summary.json original_archive count mismatch")
+    assert_close("orig_max_div", max_div, orig["max_div"], 1e-18)
+    assert_close("orig_max_abs_budget_error", max_be, orig["max_abs_budget_error"], 1e-12)
+    assert_close("orig_max_rel_budget_error", max_be_rel, orig["max_rel_budget_error"], 1e-12)
+
+    g_map = {(g["case"], g["n"]): g for g in orig["groups"]}
+    if sorted(g_map.keys()) != sorted(groups.keys()) or len(groups) != 16:
+        raise AssertionError("original archive group key mismatch")
+    resolved_cnt = 0
+    for key in sorted(groups.keys()):
+        ci, n = key
+        runs = groups[key]
+        if len(runs) != 32:
+            raise AssertionError(f"expected 32 runs in {key}, got {len(runs)}")
+        nu = runs[0]["nu"]
+        eta = runs[0]["eta"]
+        Pm = nu / eta
+        km = (n - 1) // 3
+        eps_u_l, eps_b_l, ubin_l, bbin_l = [], [], [], []
+        tlu_l, tlb_l, s20_l, gb_e, gbl_l = [], [], [], [], []
+        for r in runs:
+            ss = r["samples"]
+            late = [s for s in ss if s["t"] >= 19.9]
+            dt_tot = late[-1]["t"] - late[0]["t"]
+            eu_avg = (late[-1]["viscous"] - late[0]["viscous"]) / dt_tot
+            eb_avg = (late[-1]["ohmic"] - late[0]["ohmic"]) / dt_tot
+            eps_u_l.append(eu_avg)
+            eps_b_l.append(eb_avg)
+            ubin_l.append(statistics.mean(bin_diss(s["Eu_k"], nu) for s in late) / eu_avg)
+            bbin_l.append(statistics.mean(bin_diss(s["Eb_k"], eta) for s in late) / eb_avg)
+            for s in late:
+                k2u = [k * k * e for k, e in enumerate(s["Eu_k"][: km + 1])]
+                k2b = [k * k * e for k, e in enumerate(s["Eb_k"][: km + 1])]
+                tlu_l.append(k2u[km] / max(k2u))
+                tlb_l.append(k2b[km] / max(k2b))
+            s35 = ss[-1]
+            s20_l.append(sum(s35["Eb_k"][:5]) / s35["Eb_low"])
+            w1 = [s for s in ss if 1.0 <= s["t"] <= 3.8]
+            gb_e.append(lin_slope([s["t"] for s in w1], [0.5 * math.log(s["Eb"]) for s in w1]))
+            w3 = [s for s in ss if s["t"] >= 20.0]
+            gbl_l.append(lin_slope([s["t"] for s in w3], [0.5 * math.log(s["Eb_low"]) for s in w3]))
+        eu_m = statistics.mean(eps_u_l)
+        keta = (eu_m / nu ** 3) ** 0.25
+        kB = keta * math.sqrt(Pm)
+        if km / keta >= 1.2 and km / kB >= 1.2:
+            resolved_cnt += 1
+        g = g_map[key]
+        assert_close(f"orig_{key}_km_keta", km / keta, g["kmax_over_keta"], 1e-9)
+        assert_close(f"orig_{key}_km_kB", km / kB, g["kmax_over_kB"], 1e-9)
+        assert_close(f"orig_{key}_ubin", statistics.mean(ubin_l), g["ubin_over_exact"], 1e-9)
+        assert_close(f"orig_{key}_bbin", statistics.mean(bbin_l), g["bbin_over_exact"], 1e-9)
+        assert_close(f"orig_{key}_tail_b", statistics.mean(tlb_l), g["tail_k2Eb"], 1e-9)
+        assert_close(f"orig_{key}_s20", statistics.mean(s20_l), g["Eb_bin0to4_over_Eb_low_t35"], 1e-9)
+        assert_close(f"orig_{key}_g1", statistics.mean(gb_e), g["gamma_B_1p25_3p75"], 1e-9)
+        assert_close(f"orig_{key}_gLL", statistics.mean(gbl_l), g["gamma_BL_20_35"], 1e-9)
+    if resolved_cnt != 0 or orig["resolved_groups_kmax_ge_1p2_both"] != 0:
+        raise AssertionError(f"expected 0/16 resolved original groups, got {resolved_cnt}")
+
+    # 5. Differential n=24 checks (unmodified solve.cpp vs solve_fixed.cpp)
+    for task, ci, tag in [(0, 0, "c0"), (2, 4, "c4")]:
+        o = load_gz(data_dir, f"orig_q_t{task}.json.gz")["cases"][0]["samples"][-1]
+        fe = load_gz(data_dir, f"diff_fe_{tag}_n24.json.gz")["samples"][-1]
+        rk = load_gz(data_dir, f"diff_rk3_{tag}_n24.json.gz")["samples"][-1]
+        if abs(o["Ek"] - fe["Ek"]) > 1e-9:
+            raise AssertionError(f"diff_fe Ek mismatch for {tag}: {abs(o['Ek'] - fe['Ek'])}")
+        if abs(o["Hm_low"] - fe["Hm_low"]) > 1e-14:
+            raise AssertionError(f"diff_fe Hm_low mismatch for {tag}")
+        if abs(o["budget_error"] - fe["budget_error"]) > 1e-12:
+            raise AssertionError(f"diff_fe budget_error mismatch for {tag}")
+        if abs(fe["Ek"] - rk["Ek"]) != 0.0 or abs(fe["Eb"] - rk["Eb"]) != 0.0:
+            raise AssertionError(f"rk3_diss altered state for {tag}")
+        ds = summary["differential_checks_n24"][tag]
+        assert_close(f"diff_{tag}_red", abs(fe["budget_error"]) / abs(rk["budget_error"]), ds["tot_error_reduction"], 1e-6)
+        if ds["tot_error_reduction"] < 4.0 or ds["eblow_error_reduction"] < 200.0:
+            raise AssertionError(f"unexpected RK3 reduction for {tag}")
+
+    # 6. Ideal MHD RK3 O(dt^3) energy AND magnetic helicity check
+    id1 = load_gz(data_dir, "ideal_dt02.json.gz")
+    id2 = load_gz(data_dir, "ideal_dt01.json.gz")
+    er = abs(id1["dE"]) / abs(id2["dE"])
+    hr = abs(id1["dHm"]) / abs(id2["dHm"])
+    if not (7.5 < er < 8.5 and 7.5 < hr < 8.5):
+        raise AssertionError(f"ideal RK3 ratios out of range: E={er} Hm={hr}")
+    assert_close("ideal_dE_ratio", er, summary["ideal_mhd_rk3_check"]["dE_ratio"], 1e-9)
+    assert_close("ideal_dHm_ratio", hr, summary["ideal_mhd_rk3_check"]["dHm_ratio"], 1e-9)
+
+    # 7. Deterministic Coriolis O(dt^3) inertial-wave damping check
+    c1 = load_gz(data_dir, "cor_dt1.json.gz")["runs"][0]["samples"][-1]["budget_error"]
+    c2 = load_gz(data_dir, "cor_dt2.json.gz")["runs"][0]["samples"][-1]["budget_error"]
+    c4 = load_gz(data_dir, "cor_dt4.json.gz")["runs"][0]["samples"][-1]["budget_error"]
+    nc1 = load_gz(data_dir, "nocor_dt1.json.gz")["runs"][0]["samples"][-1]["budget_error"]
+    if not (c1 < 0 and c2 < 0 and c4 < 0):
+        raise AssertionError("Coriolis RK3 drift must be strictly dissipative (< 0)")
+    r12 = abs(c1) / abs(c2)
+    r24 = abs(c2) / abs(c4)
+    if not (7.5 < r12 < 8.5 and 7.5 < r24 < 8.5):
+        raise AssertionError(f"Coriolis O(dt^3) ratios out of range: {r12}, {r24}")
+    if abs(c1) / abs(nc1) < 500.0:
+        raise AssertionError("Coriolis f=5 drift unexpectedly small vs f=0")
+    assert_close("coriolis_r12", r12, summary["coriolis_rk3_damping_check"]["f5_ratio_1_2"], 1e-9)
+    assert_close("coriolis_r24", r24, summary["coriolis_rk3_damping_check"]["f5_ratio_2_4"], 1e-9)
+
+    # 8. selftest_output.txt check
+    st = open(os.path.join(data_dir, "selftest_output.txt")).read()
+    for token in ["herm_max=0", "helical_init_Hk_over_2kmE=1", "band_split_low_err=0", "band_split_high_err=0", "PASS=true"]:
+        if token not in st:
+            raise AssertionError(f"missing selftest token: {token}")
+
+    # 9. Full 40-run DNS-resolved fixed ensemble audit + realizability + summary cross-check
+    f_map = {x["name"]: x for x in summary["fixed_dns_runs"]["configs"]}
+    if list(f_map.keys()) != FIXED_CONFIGS:
+        raise AssertionError("fixed_dns_runs config list mismatch")
+    total_fixed = 0
+    for nm in FIXED_CONFIGS:
+        d = load_gz(data_dir, f"{nm}.json.gz")
+        if d["failed"] != 0:
+            raise AssertionError(f"{nm} had failed={d['failed']}")
+        runs = d["runs"]
+        total_fixed += len(runs)
+        if len(runs) != 4:
+            raise AssertionError(f"expected 4 reps in {nm}, got {len(runs)}")
+        gb, gbl = [], []
+        for r in runs:
+            if r["max_herm_err"] > 1e-14 or r["max_div_u"] > 1e-14 or r["max_div_b"] > 1e-14:
+                raise AssertionError(f"invariant failure in {nm} rep {r['rep']}")
+            for s in r["samples"]:
+                if abs(s["eblow_budget_error"]) > 1e-5 or abs(s["ebhigh_budget_error"]) > 1e-5:
+                    raise AssertionError(f"magnetic energy sub-budget error too large in {nm}")
+                if abs(s["Hm_budget_error"]) > 1e-5 or abs(s["Hm_low_budget_error"]) > 1e-5:
+                    raise AssertionError(f"magnetic helicity budget error too large in {nm}")
+                if not d["linear"] and d["2Omega"] == 0.0 and abs(s["budget_error"]) > 5e-5:
+                    raise AssertionError(f"non-rotating nonlinear budget error too large in {nm}: {s['budget_error']}")
+                if not d["linear"] and d["2Omega"] > 0.0 and abs(s["budget_error"]) > 1e-3:
+                    raise AssertionError(f"rotating nonlinear budget error too large in {nm}: {s['budget_error']}")
+                # Realizability check: |Hm_k| <= 2 * Eb_k / max(k - 0.5, 0.5)
+                for k in range(1, len(s["Eb_k"])):
+                    if s["Eb_k"][k] > 1e-14:
+                        lim = 2.0 * s["Eb_k"][k] / max(k - 0.5, 0.5)
+                        if abs(s["Hm_k"][k]) > lim * (1.0 + 1e-6):
+                            raise AssertionError(f"Hm realizability violated in {nm} k={k}")
+            w = [s for s in r["samples"] if 6.0 <= s["t"] <= 27.0]
+            gb.append(lin_slope([s["t"] for s in w], [0.5 * math.log(s["Eb"]) for s in w]))
+            gbl.append(lin_slope([s["t"] for s in w], [0.5 * math.log(s["Eb_low"]) for s in w]))
+        s_end = [r["samples"][-1] for r in runs]
+        km_ke = statistics.mean(s["kmax_over_keta"] for s in s_end)
+        km_kB = statistics.mean(s["kmax_over_kB"] for s in s_end)
+        if km_ke < 1.2 or km_kB < 1.2:
+            raise AssertionError(f"{nm} not DNS-resolved: km/ke={km_ke}, km/kB={km_kB}")
+        x = f_map[nm]
+        assert_close(f"{nm}_gB", statistics.mean(gb), x["gamma_B_6_27"], 1e-9)
+        assert_close(f"{nm}_gBL", statistics.mean(gbl), x["gamma_BL_6_27"], 1e-9)
+        assert_close(f"{nm}_Eb45", statistics.mean(s["Eb"] for s in s_end), x["Eb_t45"], 1e-9)
+        assert_close(f"{nm}_km_kB", km_kB, x["kmax_over_kB_t45"], 1e-9)
+        assert_close(f"{nm}_ubin", statistics.mean(s["eps_nu_bin"] / s["eps_nu_exact"] for s in s_end), x["ubin_over_exact_t45"], 1e-9)
+
+    if total_fixed != 40 or summary["fixed_dns_runs"]["total_runs"] != 40:
+        raise AssertionError(f"expected 40 fixed runs, got {total_fixed}")
+
+    if verbose:
+        print("PC-11250 VERIFICATION SUMMARY")
+        print(f"  data_files_verified: {len(dman)} (manifest SHA-256 + byte size exact)")
+        print(f"  fam00_solve_cpp_sha256: {solve_sha} ({len(solve_bytes)} bytes, MATCH)")
+        print(f"  original_archive: {total} runs, failed={failed}, not_reached={not_reached}, pos_end_berr={pos_end_be}/512")
+        print(f"  original_archive: max_div={max_div:.3e}, max|budget_error|={max_be:.4e}, max_rel={max_be_rel:.4e}")
+        print(f"  original_archive: resolved_groups(km/ke>=1.2 & km/kB>=1.2)={resolved_cnt}/16")
+        print(f"  shell_s20_leak: kf=5 has {summary['shell_rounding_analysis']['kf5']['n_s20_modes']} |k|^2=20 modes rounded to k=4; band_round_k2/k2={summary['shell_rounding_analysis']['kf5']['band_round_k2_over_k2']:.6f}")
+        print(f"  diff_n24_c0: |Ek_orig-Ek_fe|={summary['differential_checks_n24']['c0']['abs_Ek_orig_minus_fe']:.3e}, tot_red={summary['differential_checks_n24']['c0']['tot_error_reduction']:.2f}x, eblow_red={summary['differential_checks_n24']['c0']['eblow_error_reduction']:.1f}x")
+        print(f"  diff_n24_c4: |Ek_orig-Ek_fe|={summary['differential_checks_n24']['c4']['abs_Ek_orig_minus_fe']:.3e}, tot_red={summary['differential_checks_n24']['c4']['tot_error_reduction']:.2f}x, eblow_red={summary['differential_checks_n24']['c4']['eblow_error_reduction']:.1f}x")
+        print(f"  ideal_mhd_rk3: dE_ratio={er:.4f}, dHm_ratio={hr:.4f}")
+        print(f"  coriolis_rk3_damping: f5_ratio_1_2={r12:.4f}, f5_ratio_2_4={r24:.4f}, f5/f0={abs(c1)/abs(nc1):.1f}x")
+        print(f"  fixed_dns_runs: {total_fixed} runs across {len(FIXED_CONFIGS)} configs, all km/ke>=1.2 & km/kB>=1.2 (min 1.2498), realizability PASS")
+
+
+def update_manifest_entry(tmp_root, fname):
+    mp = os.path.join(tmp_root, "data", "manifest.json")
+    dman = json.load(open(mp))
+    p = os.path.join(tmp_root, "data", fname)
+    dman[fname] = {"bytes": os.path.getsize(p), "sha256": sha256_file(p)}
+    with open(mp, "w") as f:
+        json.dump(dman, f, indent=2)
+
+
+def run_tamper_tests(root):
+    def make_copy(td):
+        dst = os.path.join(td, "repo")
+        shutil.copytree(root, dst, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        return dst
+
+    def t1_manifest_byte(dst):
+        p = os.path.join(dst, "data", "ideal_dt01.json.gz")
+        b = bytearray(open(p, "rb").read())
+        b[-1] ^= 0xFF
+        open(p, "wb").write(b)
+
+    def t2_solve_lineage(dst):
+        p = os.path.join(dst, "data", "solve.cpp.gz")
+        raw = gzip.decompress(open(p, "rb").read()) + b" "
+        open(p, "wb").write(gzip.compress(raw))
+        update_manifest_entry(dst, "solve.cpp.gz")
+
+    def t3_reached_false(dst):
+        fn = "orig_results_0.json.gz"
+        d = load_gz(os.path.join(dst, "data"), fn)
+        d["cases"][0]["reached_target"] = False
+        with gzip.open(os.path.join(dst, "data", fn), "wt") as f:
+            json.dump(d, f)
+        update_manifest_entry(dst, fn)
+
+    def t4_budget_sign(dst):
+        fn = "orig_results_0.json.gz"
+        d = load_gz(os.path.join(dst, "data"), fn)
+        d["cases"][0]["samples"][-1]["budget_error"] = -0.01
+        with gzip.open(os.path.join(dst, "data", fn), "wt") as f:
+            json.dump(d, f)
+        update_manifest_entry(dst, fn)
+
+    def t5_div_max(dst):
+        fn = "orig_results_1.json.gz"
+        d = load_gz(os.path.join(dst, "data"), fn)
+        d["cases"][0]["samples"][0]["div_max"] = 1e-5
+        with gzip.open(os.path.join(dst, "data", fn), "wt") as f:
+            json.dump(d, f)
+        update_manifest_entry(dst, fn)
+
+    def t6_diff_parity(dst):
+        fn = "diff_fe_c0_n24.json.gz"
+        d = load_gz(os.path.join(dst, "data"), fn)
+        d["samples"][-1]["Ek"] += 1e-4
+        with gzip.open(os.path.join(dst, "data", fn), "wt") as f:
+            json.dump(d, f)
+        update_manifest_entry(dst, fn)
+
+    def t7_ideal_hm_ratio(dst):
+        fn = "ideal_dt01.json.gz"
+        d = load_gz(os.path.join(dst, "data"), fn)
+        d["dHm"] *= 2.0
+        with gzip.open(os.path.join(dst, "data", fn), "wt") as f:
+            json.dump(d, f)
+        update_manifest_entry(dst, fn)
+
+    def t8_coriolis_ratio(dst):
+        fn = "cor_dt2.json.gz"
+        d = load_gz(os.path.join(dst, "data"), fn)
+        d["runs"][0]["samples"][-1]["budget_error"] *= 2.0
+        with gzip.open(os.path.join(dst, "data", fn), "wt") as f:
+            json.dump(d, f)
+        update_manifest_entry(dst, fn)
+
+    def t9_summary_gamma(dst):
+        sp = os.path.join(dst, "summary.json")
+        s = json.load(open(sp))
+        s["fixed_dns_runs"]["configs"][2]["gamma_B_6_27"] += 0.01
+        with open(sp, "w") as f:
+            json.dump(s, f, indent=2)
+
+    tests = [
+        ("manifest_sha256_corrupt", t1_manifest_byte),
+        ("fam00_solve_lineage_mutated", t2_solve_lineage),
+        ("orig_reached_target_false", t3_reached_false),
+        ("orig_budget_error_sign_flip", t4_budget_sign),
+        ("orig_div_max_spike", t5_div_max),
+        ("diff_fe_ek_parity_broken", t6_diff_parity),
+        ("ideal_hm_rk3_ratio_broken", t7_ideal_hm_ratio),
+        ("coriolis_rk3_ratio_broken", t8_coriolis_ratio),
+        ("summary_gamma_mismatch", t9_summary_gamma),
+    ]
+    passed = 0
+    for name, fn in tests:
+        with tempfile.TemporaryDirectory() as td:
+            dst = make_copy(td)
+            fn(dst)
+            try:
+                verify_root(dst, verbose=False)
+            except Exception:
+                passed += 1
+                print(f"  tamper_test [{name}]: CAUGHT (PASS)")
+            else:
+                raise AssertionError(f"tamper test {name} was NOT caught!")
+    return passed, len(tests)
+
+
+def main():
+    root = os.path.dirname(os.path.abspath(__file__))
+    verify_root(root, verbose=True)
+    tp, tt = run_tamper_tests(root)
+    verdict = {
+        "problem": "PC-11250",
+        "claim": "partial result",
+        "original_runs": 512,
+        "original_resolved_groups": 0,
+        "fixed_runs": 40,
+        "fixed_configs": len(FIXED_CONFIGS),
+        "tamper_tests_passed": tp,
+        "tamper_tests_total": tt,
+        "verdict": "PASS",
+    }
+    print(f"  tamper_tests: {tp}/{tt} passed")
+    print("VERDICT_JSON:", json.dumps(verdict, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
